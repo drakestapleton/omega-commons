@@ -1,0 +1,537 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note src/federal/federal_engine.om
+note Pure Seeded OM-2 OCFD01-FEDERAL-V1 Three-Tier Federalism, Protected-Rights Upgrade Ratchet,
+note Due-Process Severance, Sovereignty-Preserving Forkability (Amendment #7), and Cross-Fork
+note Claim/Vote/Balance Non-Duplication (Amendment #8).
+note Compose after: om2 + sha256_dyn.om + sha512.om + ed25519.om + ed_sign.om + csprng_sys.om
+
+const FD_OK int 0
+const FD_ERR_IO int 60
+const FD_ERR_SIG int 61
+const FD_ERR_FLOOR int 71
+const FD_ERR_EPOCH int 72
+const FD_ERR_RATCHET int 74
+const FD_ERR_AUTO_COPY int 75
+const FD_ERR_UNAUTH_MIG int 76
+const FD_ERR_WRONG_CHAIN int 77
+const FD_ERR_DUP_NULL int 78
+
+const FD_FLOOR_EXIT ulong 1
+const FD_FLOOR_CUSTODY ulong 2
+const FD_FLOOR_OPTIN_AI ulong 4
+const FD_FLOOR_BUDGET ulong 8
+const FD_FLOOR_FORK ulong 16
+const FD_FLOOR_ALL ulong 31
+const FD_MAX_FEE_BPS ulong 500
+
+const FD_CHOICE_STAY ulong 1
+const FD_CHOICE_MIGRATE ulong 2
+const FD_CHOICE_EXIT_ALL ulong 3
+
+note Dynamic spent-nullifier set (32 bytes per spent nullifier, zero fixed cap)
+global fd_nulls uchar *
+global fd_null_cnt ulong 1
+global fd_arg uchar 1024
+global fd_dig uchar 32
+
+text fd_t_magic "OCFD01"
+text fd_t_dom_upg "OCFD01-UPGRADE-V1"
+text fd_t_dom_sev "OCFD01-SEVER-V1"
+text fd_t_dom_fork "OCFD01-FORK-V1"
+text fd_t_dom_mig "OCFD01-MIGRATE-V1"
+text fd_t_dom_null "OCFD01-NULL-V1"
+text fd_t_dom_claim "OCFD01-CLAIM-V1"
+text fd_t_cmd_self "selftest"
+
+text fd_m_use "usage: federal_engine selftest\n"
+text fd_m_ok "OCFD01 SELFTEST PASS floor=0x1f max_fee_bps=500 ratchet=ok severance=ok sovereign_fork=ok cross_fork_nondup=ok neg_controls=10/10\n"
+text fd_m_fail "OCFD01 FAIL code="
+text fd_nl "\n"
+
+fn fd_wrt s view uchar * to void
+  z = write 1 s 0 len s
+end
+
+fn fd_werr s view uchar * to void
+  z = write 2 s 0 len s
+end
+
+fn fd_fail code int to int
+  fd_werr fd_m_fail
+  x = ulong code
+  p = ulong 24
+  for i ulong 21
+    p = sub p 1
+    put fd_dig p uchar add 48 rem x 10
+    x = div x 10
+    if eq x 0
+      z = write 2 fd_dig p sub 24 p
+      z2 = write 2 fd_nl 0 1
+      ret code
+    end
+  end
+  ret code
+end
+
+fn fd_arg_eq idx ulong lit view uchar * to bool
+  rn = argread idx fd_arg 0 1020
+  if ne rn long len lit
+    ret false
+  end
+  for i ulong len lit bound 64
+    if ne get fd_arg i get lit i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn fd_ensure_nulls need ulong to void
+  cur = div len fd_nulls 32
+  if le need cur
+    ret
+  end
+  nc = mul cur 2
+  if lt nc 64
+    nc = ulong 64
+  end
+  if lt nc need
+    nc = need
+  end
+  r = enlarge fd_nulls mul nc 32
+  if lt r 0
+    trap 11
+  end
+end
+
+fn fd_put_u64 msg edit uchar 65536 off ulong v ulong to void
+  for i ulong 8
+    put msg add off i uchar and shr v mul i 8 255
+  end
+end
+
+fn fd_put_u64_sh off ulong v ulong to void
+  for i ulong 8
+    put sh_dat add off i uchar and shr v mul i 8 255
+  end
+end
+
+fn fd_eq32 a view uchar 32 b view uchar 32 to bool
+  for i ulong 32
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end
+
+note ==== 1. Community Charter Floor & Protected-Rights Upgrade Ratchet (C2.1) ====
+
+fn fd_check_community_charter floor_flags ulong fee_bps ulong to int
+  if ne and floor_flags FD_FLOOR_ALL FD_FLOOR_ALL
+    ret FD_ERR_FLOOR
+  end
+  if gt fee_bps FD_MAX_FEE_BPS
+    ret FD_ERR_FLOOR
+  end
+  ret FD_OK
+end
+
+fn fd_build_upg_msg msg edit uchar 65536 chain_id view uchar 32 ep ulong floor_f ulong fee_cap ulong to ulong
+  dl = len fd_t_dom_upg
+  for i ulong dl bound 32
+    put msg i get fd_t_dom_upg i
+  end
+  for i ulong 32
+    put msg add dl i get chain_id i
+  end
+  fd_put_u64 msg add dl 32 ep
+  fd_put_u64 msg add dl 40 floor_f
+  fd_put_u64 msg add dl 48 fee_cap
+  ret add dl 56
+end
+
+note meta = [par_ep, par_floor, par_fee, cand_ep, cand_floor, cand_fee]
+fn fd_verify_upgrade gov_pk view uchar 32 chain_id view uchar 32 sig view uchar 64 meta view ulong 6 to int
+  msg = new uchar 65536 0
+  pe = get meta 0
+  pf = get meta 1
+  pfee = get meta 2
+  ce = get meta 3
+  cf = get meta 4
+  cfee = get meta 5
+  if ne ce add pe 1
+    ret FD_ERR_EPOCH
+  end
+  note Protected-rights monotonicity: no floor bit may be dropped, no fee ceiling raised
+  if ne and cf pf pf
+    ret FD_ERR_RATCHET
+  end
+  if gt cfee pfee
+    ret FD_ERR_RATCHET
+  end
+  mlen = fd_build_upg_msg msg chain_id ce cf cfee
+  if ne edverify gov_pk msg mlen sig 0 1
+    ret FD_ERR_SIG
+  end
+  ret FD_OK
+end
+
+fn fd_verify_severance gov_pk view uchar 32 comm_id view uchar 32 ev_sha view uchar 32 breach_ep ulong sig view uchar 64 to int
+  msg = new uchar 65536 0
+  dl = len fd_t_dom_sev
+  for i ulong dl bound 32
+    put msg i get fd_t_dom_sev i
+  end
+  for i ulong 32
+    put msg add dl i get comm_id i
+    put msg add add dl 32 i get ev_sha i
+  end
+  fd_put_u64 msg add dl 64 breach_ep
+  if ne edverify gov_pk msg add dl 72 sig 0 1
+    ret FD_ERR_SIG
+  end
+  ret FD_OK
+end
+
+note ==== 2. Sovereignty-Preserving Forkability (C2.2, Amendment #7) ====
+
+fn fd_derive_fork_chain parent_chain view uchar 32 charter_sha view uchar 32 coal_pk view uchar 32 fork_ep ulong out_chain edit uchar 32 to void
+  dl = len fd_t_dom_fork
+  shEnsure add dl 104
+  for i ulong dl bound 32
+    put sh_dat i get fd_t_dom_fork i
+  end
+  for i ulong 32
+    put sh_dat add dl i get parent_chain i
+    put sh_dat add add dl 32 i get charter_sha i
+    put sh_dat add add dl 64 i get coal_pk i
+  end
+  fd_put_u64_sh add dl 96 fork_ep
+  sh_all add dl 104
+  for i ulong 32
+    put out_chain i get sh_dig i
+  end
+end
+
+fn fd_build_mig_msg msg edit uchar 65536 user_pk view uchar 32 par_chain view uchar 32 fork_chain view uchar 32 choice ulong to ulong
+  dl = len fd_t_dom_mig
+  for i ulong dl bound 32
+    put msg i get fd_t_dom_mig i
+  end
+  for i ulong 32
+    put msg add dl i get user_pk i
+    put msg add add dl 32 i get par_chain i
+    put msg add add dl 64 i get fork_chain i
+  end
+  fd_put_u64 msg add dl 96 choice
+  ret add dl 104
+end
+
+note opts = [choice, auto_copy_shadows, auto_copy_keys]
+fn fd_verify_fork_choice user_pk view uchar 32 par_chain view uchar 32 fork_chain view uchar 32 sig view uchar 64 opts view ulong 3 to int
+  msg = new uchar 65536 0
+  choice = get opts 0
+  if or ne get opts 1 0 ne get opts 2 0
+    ret FD_ERR_AUTO_COPY
+  end
+  if or lt choice FD_CHOICE_STAY gt choice FD_CHOICE_EXIT_ALL
+    ret FD_ERR_UNAUTH_MIG
+  end
+  mlen = fd_build_mig_msg msg user_pk par_chain fork_chain choice
+  if ne edverify user_pk msg mlen sig 0 1
+    ret FD_ERR_UNAUTH_MIG
+  end
+  ret FD_OK
+end
+
+note ==== 3. Cross-Fork Claim / Vote / Balance Non-Duplication (C2.3, Amendment #8) ====
+
+fn fd_null_reset to void
+  put fd_null_cnt 0 0
+end
+
+fn fd_derive_nullifier origin_chain view uchar 32 owner_pk view uchar 32 claim_id ulong out_null edit uchar 32 to void
+  dl = len fd_t_dom_null
+  shEnsure add dl 72
+  for i ulong dl bound 32
+    put sh_dat i get fd_t_dom_null i
+  end
+  for i ulong 32
+    put sh_dat add dl i get origin_chain i
+    put sh_dat add add dl 32 i get owner_pk i
+  end
+  fd_put_u64_sh add dl 64 claim_id
+  sh_all add dl 72
+  for i ulong 32
+    put out_null i get sh_dig i
+  end
+end
+
+fn fd_null_is_spent n32 view uchar 32 to bool
+  cnt = get fd_null_cnt 0
+  for k ulong cnt bound 1048576
+    base = mul k 32
+    same = true
+    for j ulong 32
+      if ne get fd_nulls add base j get n32 j
+        same = false
+      end
+    end
+    if same
+      ret true
+    end
+  end
+  ret false
+end
+
+fn fd_null_mark_spent n32 view uchar 32 to void
+  cnt = get fd_null_cnt 0
+  fd_ensure_nulls add cnt 1
+  base = mul cnt 32
+  for j ulong 32
+    put fd_nulls add base j get n32 j
+  end
+  put fd_null_cnt 0 add cnt 1
+end
+
+fn fd_build_claim_msg msg edit uchar 65536 origin_chain view uchar 32 active_chain view uchar 32 owner_pk view uchar 32 claim_id ulong to ulong
+  dl = len fd_t_dom_claim
+  for i ulong dl bound 32
+    put msg i get fd_t_dom_claim i
+  end
+  for i ulong 32
+    put msg add dl i get origin_chain i
+    put msg add add dl 32 i get active_chain i
+    put msg add add dl 64 i get owner_pk i
+  end
+  fd_put_u64 msg add dl 96 claim_id
+  ret add dl 104
+end
+
+note Admit a financial claim / vote / balance strictly on expected_chain with fresh nullifier.
+fn fd_admit_claim origin_chain view uchar 32 active_chain view uchar 32 expected_chain view uchar 32 owner_pk view uchar 32 sig view uchar 64 claim_id ulong to int
+  msg = new uchar 65536 0
+  null32 = new uchar 32 0
+  if not fd_eq32 active_chain expected_chain
+    ret FD_ERR_WRONG_CHAIN
+  end
+  mlen = fd_build_claim_msg msg origin_chain active_chain owner_pk claim_id
+  if ne edverify owner_pk msg mlen sig 0 1
+    ret FD_ERR_SIG
+  end
+  fd_derive_nullifier origin_chain owner_pk claim_id null32
+  if fd_null_is_spent null32
+    ret FD_ERR_DUP_NULL
+  end
+  fd_null_mark_spent null32
+  ret FD_OK
+end
+
+note ==== Selftest (Positive + 10 Adversarial Negative Controls) ====
+
+fn fd_sign_upg sd view uchar 32 chain_id view uchar 32 ep ulong floor_f ulong fee_cap ulong sg edit uchar 64 to void
+  msg = new uchar 65536 0
+  mlen = fd_build_upg_msg msg chain_id ep floor_f fee_cap
+  ues_sign sd msg mlen sg
+end
+
+fn fd_sign_mig sd view uchar 32 pk view uchar 32 par_c view uchar 32 fork_c view uchar 32 choice ulong sg edit uchar 64 to void
+  msg = new uchar 65536 0
+  mlen = fd_build_mig_msg msg pk par_c fork_c choice
+  ues_sign sd msg mlen sg
+end
+
+fn fd_sign_claim sd view uchar 32 orig_c view uchar 32 act_c view uchar 32 pk view uchar 32 claim_id ulong sg edit uchar 64 to void
+  msg = new uchar 65536 0
+  mlen = fd_build_claim_msg msg orig_c act_c pk claim_id
+  ues_sign sd msg mlen sg
+end
+
+fn fd_test_part1 gov_sd view uchar 32 gov_pk view uchar 32 par_c view uchar 32 to int
+  sig = new uchar 64 0
+  meta = new ulong 6 0
+  comm_id = new uchar 32 0
+  ev_sha = new uchar 32 0
+  msg = new uchar 65536 0
+
+  if not rng_fill32 comm_id
+    ret FD_ERR_IO
+  end
+  if not rng_fill32 ev_sha
+    ret FD_ERR_IO
+  end
+
+  note Positive A: Compliant Community charter (all 5 floor bits, fee 300 <= 500)
+  if ne fd_check_community_charter FD_FLOOR_ALL 300 FD_OK
+    ret 101
+  end
+  note NC-1: Community charter missing EXIT_ENABLED bit -> rc=71
+  if ne fd_check_community_charter sub FD_FLOOR_ALL FD_FLOOR_EXIT 300 FD_ERR_FLOOR
+    ret 102
+  end
+  note NC-2: Community charter exceeding 500 bps fee cap -> rc=71
+  if ne fd_check_community_charter FD_FLOOR_ALL 501 FD_ERR_FLOOR
+    ret 103
+  end
+
+  note Positive B: Valid Commonwealth upgrade lowering fee cap 500 -> 400 while preserving floor
+  put meta 0 1
+  put meta 1 FD_FLOOR_ALL
+  put meta 2 500
+  put meta 3 2
+  put meta 4 FD_FLOOR_ALL
+  put meta 5 400
+  fd_sign_upg gov_sd par_c 2 FD_FLOOR_ALL 400 sig
+  if ne fd_verify_upgrade gov_pk par_c sig meta FD_OK
+    ret 104
+  end
+
+  note NC-3: Protected-rights ratchet blocks dropping FD_FLOOR_CUSTODY -> rc=74
+  put meta 4 sub FD_FLOOR_ALL FD_FLOOR_CUSTODY
+  fd_sign_upg gov_sd par_c 2 get meta 4 400 sig
+  if ne fd_verify_upgrade gov_pk par_c sig meta FD_ERR_RATCHET
+    ret 105
+  end
+  put meta 4 FD_FLOOR_ALL
+
+  note NC-4: Protected-rights ratchet blocks fee-cap creep 500 -> 550 -> rc=74
+  put meta 5 550
+  fd_sign_upg gov_sd par_c 2 FD_FLOOR_ALL 550 sig
+  if ne fd_verify_upgrade gov_pk par_c sig meta FD_ERR_RATCHET
+    ret 106
+  end
+  put meta 5 400
+
+  note NC-5: Skipped epoch (1 -> 3) refused -> rc=72
+  put meta 3 3
+  if ne fd_verify_upgrade gov_pk par_c sig meta FD_ERR_EPOCH
+    ret 107
+  end
+
+  note Positive C: Due-process severance receipt verified
+  dl = len fd_t_dom_sev
+  for i ulong dl bound 32
+    put msg i get fd_t_dom_sev i
+  end
+  for i ulong 32
+    put msg add dl i get comm_id i
+    put msg add add dl 32 i get ev_sha i
+  end
+  fd_put_u64 msg add dl 64 2
+  ues_sign gov_sd msg add dl 72 sig
+  if ne fd_verify_severance gov_pk comm_id ev_sha 2 sig FD_OK
+    ret 108
+  end
+  ret FD_OK
+end
+
+fn fd_run_selftest to int
+  gov_sd = new uchar 32 0
+  gov_pk = new uchar 32 0
+  usr_sd = new uchar 32 0
+  usr_pk = new uchar 32 0
+  coal_pk = new uchar 32 0
+  par_c = new uchar 32 0
+  fork_c = new uchar 32 0
+  ch_sha = new uchar 32 0
+  sig = new uchar 64 0
+  opts = new ulong 3 0
+
+  fd_null_reset
+  if not rng_fill32 gov_sd
+    ret fd_fail FD_ERR_IO
+  end
+  if not rng_fill32 usr_sd
+    ret fd_fail FD_ERR_IO
+  end
+  if not rng_fill32 coal_pk
+    ret fd_fail FD_ERR_IO
+  end
+  if not rng_fill32 par_c
+    ret fd_fail FD_ERR_IO
+  end
+  if not rng_fill32 ch_sha
+    ret fd_fail FD_ERR_IO
+  end
+  ues_pubkey gov_sd gov_pk
+  ues_pubkey usr_sd usr_pk
+
+  rc1 = fd_test_part1 gov_sd gov_pk par_c
+  if ne rc1 FD_OK
+    ret fd_fail rc1
+  end
+
+  note Derive deterministic fork_chain_id distinct from parent_chain_id
+  fd_derive_fork_chain par_c ch_sha coal_pk 2 fork_c
+  if fd_eq32 par_c fork_c
+    ret fd_fail 109
+  end
+
+  note Positive D: Explicit Individual opt-in migration bound to fork_c with zero auto-copy
+  fd_sign_mig usr_sd usr_pk par_c fork_c FD_CHOICE_MIGRATE sig
+  put opts 0 FD_CHOICE_MIGRATE
+  put opts 1 0
+  put opts 2 0
+  if ne fd_verify_fork_choice usr_pk par_c fork_c sig opts FD_OK
+    ret fd_fail 110
+  end
+
+  note NC-6 (Amendment #7): Auto-copy shadows flag refused -> rc=75
+  put opts 1 1
+  if ne fd_verify_fork_choice usr_pk par_c fork_c sig opts FD_ERR_AUTO_COPY
+    ret fd_fail 111
+  end
+  put opts 1 0
+
+  note NC-7 (Amendment #7): Auto-copy keys flag refused -> rc=75
+  put opts 2 1
+  if ne fd_verify_fork_choice usr_pk par_c fork_c sig opts FD_ERR_AUTO_COPY
+    ret fd_fail 112
+  end
+  put opts 2 0
+
+  note NC-8 (Amendment #7): Unsigned / tampered Individual migration refused -> rc=76
+  put sig 0 xor get sig 0 1
+  if ne fd_verify_fork_choice usr_pk par_c fork_c sig opts FD_ERR_UNAUTH_MIG
+    ret fd_fail 113
+  end
+
+  note Positive E: Unilateral EXIT_ALL succeeds cleanly
+  fd_sign_mig usr_sd usr_pk par_c fork_c FD_CHOICE_EXIT_ALL sig
+  put opts 0 FD_CHOICE_EXIT_ALL
+  if ne fd_verify_fork_choice usr_pk par_c fork_c sig opts FD_OK
+    ret fd_fail 114
+  end
+
+  note Positive F & NC-9/NC-10 (Amendment #8): Claim/vote non-duplication across forks
+  fd_sign_claim usr_sd par_c fork_c usr_pk 42 sig
+  note NC-9: Fork-B claim replayed against Parent Chain A -> rc=77
+  if ne fd_admit_claim par_c fork_c par_c usr_pk sig 42 FD_ERR_WRONG_CHAIN
+    ret fd_fail 115
+  end
+  note Admit once on Fork-B -> OK
+  if ne fd_admit_claim par_c fork_c fork_c usr_pk sig 42 FD_OK
+    ret fd_fail 116
+  end
+  note NC-10: Attempting to spend same pre-fork claim 42 again (duplicate nullifier) -> rc=78
+  fd_sign_claim usr_sd par_c par_c usr_pk 42 sig
+  if ne fd_admit_claim par_c par_c par_c usr_pk sig 42 FD_ERR_DUP_NULL
+    ret fd_fail 117
+  end
+
+  fd_wrt fd_m_ok
+  ret FD_OK
+end
+
+fn main to int
+  if lt argcnt 2
+    fd_werr fd_m_use
+    ret FD_ERR_IO
+  end
+  if fd_arg_eq 1 fd_t_cmd_self
+    ret fd_run_selftest
+  end
+  fd_werr fd_m_use
+  ret FD_ERR_IO
+end

@@ -6,24 +6,25 @@
 
 Open Intelligence connects computers into private, no-account-server compute pools. **Omega Commons** is the constitutional counterpart to that pool: a Pure Seeded Omega (`.om`) and Evidentia (`OMEV02`) system designed so individuals hold their own digital shadow, communities set local rules within an auditable floor, early builders get repaid up to a hard cap without turning into permanent landlords, and every participant retains a cryptographically enforceable exit.
 
-> **Status & Scope (Milestones 0 and 1 landed; Milestones 2 through 7 in progress):** **Milestone 0 (`M0`: `OCSPEC01-RIGHTS-V1`)** and **Milestone 1 (`M1`: `OCSH01-SHADOW-V1` digital shadow custody, relational consent lifecycle, derived-data lineage zeroization, and `wtu-guard` binary gate)** are verified across Apple Silicon (`a64macos`) and DGX Spark Linux (`a64linux`). Milestones `M2` through `M7` remain `PLANNED` (`NOT_RUN`). All qualification uses synthetic identities, synthetic personal data, and nonredeemable accounting units (`OCU_SYNTH`).
+> **Status & Scope (Milestones 0 through 2 landed; Milestones 3 through 7 in progress):** **Milestone 0 (`M0`: `OCSPEC01-RIGHTS-V1`)**, **Milestone 1 (`M1`: `OCSH01-SHADOW-V1`)**, and **Milestone 2 (`M2`: `OCFD01-FEDERAL-V1` three-tier federalism, anti-capture upgrade ratchet, sovereignty-preserving forking, and cross-fork claim non-duplication)** are verified across Apple Silicon (`a64macos`) and DGX Spark Linux (`a64linux`). Milestones `M3` through `M7` remain `PLANNED` (`NOT_RUN`). All qualification uses synthetic identities, synthetic personal data, and nonredeemable accounting units (`OCU_SYNTH`).
 
-## Reproduce Milestones 0 and 1
+## Reproduce Milestones 0 through 2
 
 Requires the pinned Pure Seeded Omega compiler (`omc.lock`), `omega-inspector`, `evidentia_store`, `evidentia_kernel_v2`, and GNU `timeout`:
 
 ```sh
 sh scripts/gate_m0.sh native
 sh scripts/gate_m1.sh native
+sh scripts/gate_m2.sh native
 ```
 
-## Milestone Progress (`Effect: 25% (2 of 8)`)
+## Milestone Progress (`Effect: 37% (3 of 8)`)
 
 | Milestone | Wire Contract | Status | Verified Artifact |
 | :--- | :--- | :--- | :--- |
 | **M0: Constitutional Spec & Traceability Gate** | `OCSPEC` (`OCSPEC01-RIGHTS-V1`) | `VERIFIED` (`a64macos` & `a64linux`) | [docs/evidence/m0/RECEIPT.md](docs/evidence/m0/RECEIPT.md) |
 | **M1: Digital Shadow Custody & Relational Lifecycle** | `OCSH01` (`OCSH01-SHADOW-V1`) | `VERIFIED` (`a64macos` & `a64linux`) | [docs/evidence/m1/RECEIPT.md](docs/evidence/m1/RECEIPT.md) |
-| **M2: Sovereignty-Preserving Federalism & Forking** | `OCFD01` (`OCFD01-FEDERAL-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
+| **M2: Sovereignty-Preserving Federalism & Forking** | `OCFD01` (`OCFD01-FEDERAL-V1`) | `VERIFIED` (`a64macos` & `a64linux`) | [docs/evidence/m2/RECEIPT.md](docs/evidence/m2/RECEIPT.md) |
 | **M3: Settlement Proof AIR, Capped Returns & Flat Dividends** | `OCEC01` (`OCEC01-SETTLE-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
 | **M4: Privacy-Preserving Federated Statistics** | `OCFS01` (`OCFS01-FEDSTAT-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
 | **M5: Sovereign Identity, Multi-Device Custody & Guardian Recovery** | `OCID01` (`OCID01-SOVID-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
