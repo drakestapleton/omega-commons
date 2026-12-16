@@ -32,6 +32,7 @@ case "$unit" in
   shadow_engine) src_list="src/vendor/sha256_dyn.om src/vendor/sha512.om src/vendor/ed25519.om src/vendor/ed_sign.om src/crypto/csprng_sys.om src/shadow/shadow_engine.om" ;;
   federal_engine) src_list="src/vendor/sha256_dyn.om src/vendor/sha512.om src/vendor/ed25519.om src/vendor/ed_sign.om src/crypto/csprng_sys.om src/federal/federal_engine.om" ;;
   settle_stark) src_list="src/vendor/sha256_dyn.om src/crypto/csprng_sys.om src/economy/gl_field.om src/economy/settle_stark.om" ;;
+  privacy_budget) src_list="src/vendor/sha256_dyn.om src/vendor/sha512.om src/vendor/ed25519.om src/vendor/ed_sign.om src/crypto/csprng_sys.om src/stats/thresh_bfv.om src/stats/privacy_budget.om" ;;
   *) echo "Unknown unit $unit" >&2; exit 64 ;;
 esac
 
