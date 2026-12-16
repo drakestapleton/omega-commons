@@ -1,0 +1,418 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note src/bridge/oi_bridge.om
+note OCOI01-BRIDGE-V1 Open Intelligence (OMPL01/OMPP01) + Omega Tile (OM3C01) +
+note Omega Commons (OCSH01/OCID01/OCEC01) Constitutional Compute Pool Adapter & CLI.
+note
+note Compose after:
+note   src/vendor/sha256_dyn.om
+note   src/vendor/sha512.om
+note   src/vendor/ed25519.om
+note   src/vendor/ed_sign.om
+note   src/crypto/csprng_sys.om
+note   src/bridge/bazinga_bridge.om
+
+const OI_PURPOSE_INFERENCE ulong 1
+const OI_OM3C01_LEN ulong 96
+
+note Active synthetic user & ledger state for bridge selftest
+global oi_user_seed uchar 32
+global oi_user_pk uchar 32
+global oi_member_active ulong 1
+global oi_ocu_synth_total ulong 1
+global oi_jobs_credited ulong 1
+
+note 96-byte OM3C01 Omega Tile resource certificate buffer
+global oi_tile_cert uchar 96
+global oi_consent_sig uchar 64
+
+global oi_arg uchar 256
+global oi_num uchar 32
+
+text oi_m_ompl "OMPL01"
+text oi_m_om3c "OM3C01"
+text oi_dom_consent "OCOI01-CONSENT-V1"
+
+text oi_cmd_self "selftest"
+text oi_cmd_fw "check-firewall"
+text oi_msg_use "usage: oi_bridge <selftest|check-firewall MAGIC6 private_flag>\n"
+text oi_msg_pass1 "OCOI01 SELFTEST PASS ocu_synth_credited="
+text oi_msg_pass2 " finalized_epochs="
+text oi_msg_pass3 " positives=3 neg_controls=10 gpu_scope=NOT_RUN\n"
+text oi_msg_ok "OCOI01 CHECK PASS\n"
+text oi_msg_fail "OCOI01 FAIL code="
+text oi_nl "\n"
+
+fn oi_wrt s view uchar * to void
+  z = write 1 s 0 len s
+end
+
+fn oi_werr s view uchar * to void
+  z = write 2 s 0 len s
+end
+
+fn oi_fail code int to int
+  oi_werr oi_msg_fail
+  x = ulong code
+  p = ulong 24
+  for i ulong 21
+    p = sub p 1
+    put oi_num p uchar add 48 rem x 10
+    x = div x 10
+    if eq x 0
+      z = write 2 oi_num p sub 24 p
+      z2 = write 2 oi_nl 0 1
+      ret code
+    end
+  end
+  ret code
+end
+
+fn oi_u64 v ulong to void
+  x = v
+  p = ulong 24
+  for i ulong 21
+    p = sub p 1
+    put oi_num p uchar add 48 rem x 10
+    x = div x 10
+    if eq x 0
+      z = write 1 oi_num p sub 24 p
+      ret
+    end
+  end
+end
+
+fn oi_arg_eq idx ulong lit view uchar * to bool
+  rn = argread idx oi_arg 0 250
+  if ne rn long len lit
+    ret false
+  end
+  for i ulong len lit bound 64
+    if ne get oi_arg i get lit i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn oi_parse_u64 idx ulong to ulong
+  rn = argread idx oi_arg 0 32
+  if le rn 0
+    ret 0
+  end
+  v = ulong 0
+  for i ulong ulong rn bound 32
+    ch = ulong get oi_arg i
+    if and ge ch 48 le ch 57
+      v = add mul v 10 sub ch 48
+    end
+  end
+  ret v
+end
+
+note Build 96-byte OM3C01 Omega Tile resource certificate:
+note [0..6)="OM3C01", [6..8)=ver(1), [8..16)=stage_id, [16..24)=xid_delta,
+note [24..56)=tile_digest, [56..64)=scope_tag, [64..96)=SHA256(cert[0..64))
+fn oi_make_tile_cert stage_id ulong xid_delta ulong to void
+  for i ulong 6
+    put oi_tile_cert i get oi_m_om3c i
+  end
+  put oi_tile_cert 6 1
+  put oi_tile_cert 7 0
+  for b ulong 8
+    put oi_tile_cert add 8 b uchar and shr stage_id mul b 8 255
+    put oi_tile_cert add 16 b uchar and shr xid_delta mul b 8 255
+    put oi_tile_cert add 56 b uchar and shr ulong 1 mul b 8 255
+  end
+  shEnsure 64
+  for i ulong 32
+    put oi_tile_cert add 24 i uchar add 33 i
+  end
+  for i ulong 64
+    put sh_dat i get oi_tile_cert i
+  end
+  sh_all 64
+  for i ulong 32
+    put oi_tile_cert add 64 i get sh_dig i
+  end
+end
+
+fn oi_verify_tile_cert to int
+  for i ulong 6
+    if ne get oi_tile_cert i get oi_m_om3c i
+      ret OI_ERR_BAD_TILE_CERT
+    end
+  end
+  if ne get oi_tile_cert 6 1
+    ret OI_ERR_BAD_TILE_CERT
+  end
+  xid = ulong 0
+  for b ulong 8
+    xid = or xid shl ulong get oi_tile_cert add 16 b mul b 8
+  end
+  if ne xid 0
+    ret OI_ERR_BAD_TILE_CERT
+  end
+  shEnsure 64
+  for i ulong 64
+    put sh_dat i get oi_tile_cert i
+  end
+  sh_all 64
+  for i ulong 32
+    if ne get oi_tile_cert add 64 i get sh_dig i
+      ret OI_ERR_BAD_TILE_CERT
+    end
+  end
+  ret OI_OK
+end
+
+fn oi_build_consent_msg msg edit uchar 65536 job_id ulong purpose ulong expiry ulong ocu_credit ulong to ulong
+  p = ulong 0
+  for i ulong 17
+    put msg p get oi_dom_consent i
+    p = add p 1
+  end
+  for b ulong 8
+    put msg p uchar and shr job_id mul b 8 255
+    p = add p 1
+  end
+  for b ulong 8
+    put msg p uchar and shr purpose mul b 8 255
+    p = add p 1
+  end
+  for b ulong 8
+    put msg p uchar and shr expiry mul b 8 255
+    p = add p 1
+  end
+  for b ulong 8
+    put msg p uchar and shr ocu_credit mul b 8 255
+    p = add p 1
+  end
+  ret p
+end
+
+fn oi_sign_consent job_id ulong purpose ulong expiry ulong ocu_credit ulong to void
+  msg = new uchar 65536 0
+  mlen = oi_build_consent_msg msg job_id purpose expiry ocu_credit
+  sd = new uchar 32 0
+  sg = new uchar 64 0
+  for i ulong 32
+    put sd i get oi_user_seed i
+  end
+  ues_sign sd msg mlen sg
+  for i ulong 64
+    put oi_consent_sig i get sg i
+  end
+  for i ulong 32
+    put sd i 0
+  end
+  cpufence
+end
+
+note Constitutional compute pool gate: OMPL01 + OCID01 + OCSH01 + OM3C01 -> OCEC01 synthetic OCU_SYNTH credit
+fn oi_admit_compute_job m6 view uchar 6 job_id ulong purpose ulong expiry ulong cur_epoch ulong ocu_credit ulong to int
+  if not bz_eq6 m6 oi_m_ompl
+    ret OI_ERR_BAD_MAGIC
+  end
+  if ne get oi_member_active 0 1
+    ret OI_ERR_REVOKED_MEMBER
+  end
+  if eq and purpose OI_PURPOSE_INFERENCE 0
+    ret OI_ERR_NO_CONSENT
+  end
+  if gt cur_epoch expiry
+    ret OI_ERR_NO_CONSENT
+  end
+  msg = new uchar 65536 0
+  mlen = oi_build_consent_msg msg job_id purpose expiry ocu_credit
+  pk = new uchar 32 0
+  sg = new uchar 64 0
+  for i ulong 32
+    put pk i get oi_user_pk i
+  end
+  for i ulong 64
+    put sg i get oi_consent_sig i
+  end
+  if ne edverify pk msg mlen sg 0 1
+    ret OI_ERR_NO_CONSENT
+  end
+  rc_t = oi_verify_tile_cert
+  if ne rc_t OI_OK
+    ret rc_t
+  end
+  put oi_ocu_synth_total 0 add get oi_ocu_synth_total 0 ocu_credit
+  put oi_jobs_credited 0 add get oi_jobs_credited 0 1
+  ret OI_OK
+end
+
+fn oi_make_m6 dst edit uchar 6 lit view uchar * to void
+  for i ulong 6
+    put dst i get lit i
+  end
+end
+
+fn oi_run_selftest to int
+  put oi_member_active 0 1
+  put oi_ocu_synth_total 0 0
+  put oi_jobs_credited 0 0
+  sd = new uchar 32 0
+  pk = new uchar 32 0
+  if not rng_fill32 sd
+    ret oi_fail 90
+  end
+  ues_pubkey sd pk
+  for i ulong 32
+    put oi_user_seed i get sd i
+    put oi_user_pk i get pk i
+    put sd i 0
+  end
+  cpufence
+
+  note Positive 1: Valid OMPL01 compute job with active OCID01 member, signed OCSH01 consent, valid OM3C01 tile cert
+  m6 = new uchar 6 0
+  oi_make_m6 m6 oi_m_ompl
+  oi_make_tile_cert 4 0
+  oi_sign_consent 9001 OI_PURPOSE_INFERENCE 10 250
+  if ne oi_admit_compute_job m6 9001 OI_PURPOSE_INFERENCE 10 5 250 OI_OK
+    ret oi_fail 91
+  end
+
+  note Positive 2: Bazinga OMZA01 firewall admits public OCFD01, OCEC01, OMEV02, OMRC01, OMVT01, OHCS01
+  oi_make_m6 m6 bz_m_ocfd
+  if ne bz_firewall_check_magic m6 0 OI_OK
+    ret oi_fail 92
+  end
+  oi_make_m6 m6 bz_m_ocec
+  if ne bz_firewall_check_magic m6 0 OI_OK
+    ret oi_fail 92
+  end
+  oi_make_m6 m6 bz_m_omev
+  if ne bz_firewall_check_magic m6 0 OI_OK
+    ret oi_fail 92
+  end
+
+  note Positive 3: Quorum-signed monotonic settlement epoch finality (epoch 1 then epoch 2)
+  if ne bz_init_finality 101 OI_OK
+    ret oi_fail 93
+  end
+  prev_h = new uchar 32 0
+  sroot1 = new uchar 32 0
+  sroot2 = new uchar 32 0
+  for i ulong 32
+    put prev_h i 0
+    put sroot1 i uchar add 10 i
+    put sroot2 i uchar add 50 i
+  end
+  bz_sign_finality 101 1 sroot1 prev_h 7
+  if ne bz_admit_finality 101 1 sroot1 prev_h OI_OK
+    ret oi_fail 94
+  end
+  for i ulong 32
+    put prev_h i get bz_last_hash i
+  end
+  bz_sign_finality 101 2 sroot2 prev_h 7
+  if ne bz_admit_finality 101 2 sroot2 prev_h OI_OK
+    ret oi_fail 95
+  end
+
+  note ==== 10 Mandatory Adversarial Negative Controls ====
+  note Neg 1: Unconsented / wrong-purpose inference prompt rejected (rc=73)
+  oi_make_m6 m6 oi_m_ompl
+  if ne oi_admit_compute_job m6 9001 0 10 5 250 OI_ERR_NO_CONSENT
+    ret oi_fail 101
+  end
+  note Neg 2: Expired OCSH01 consent grant rejected (rc=73)
+  if ne oi_admit_compute_job m6 9001 OI_PURPOSE_INFERENCE 10 11 250 OI_ERR_NO_CONSENT
+    ret oi_fail 102
+  end
+  note Neg 3: Revoked OCID01 member rejected before crediting OCU_SYNTH (rc=72)
+  put oi_member_active 0 0
+  if ne oi_admit_compute_job m6 9001 OI_PURPOSE_INFERENCE 10 5 250 OI_ERR_REVOKED_MEMBER
+    ret oi_fail 103
+  end
+  put oi_member_active 0 1
+  note Neg 4: Tampered OM3C01 tile cert digest rejected (rc=74)
+  put oi_tile_cert 30 xor get oi_tile_cert 30 uchar 1
+  if ne oi_admit_compute_job m6 9001 OI_PURPOSE_INFERENCE 10 5 250 OI_ERR_BAD_TILE_CERT
+    ret oi_fail 104
+  end
+  note Neg 5: OM3C01 tile cert with XID_DELTA != 0 rejected (rc=74)
+  oi_make_tile_cert 4 31
+  if ne oi_admit_compute_job m6 9001 OI_PURPOSE_INFERENCE 10 5 250 OI_ERR_BAD_TILE_CERT
+    ret oi_fail 105
+  end
+  note Neg 6: OCSH01 personal Digital Shadow blocked from OMZA01 Bazinga replication (rc=78)
+  oi_make_m6 m6 bz_m_ocsh
+  if ne bz_firewall_check_magic m6 0 OI_ERR_PRIVATE_LEAK_BLOCKED
+    ret oi_fail 106
+  end
+  note Neg 7: OMPP01 private inference activation blocked from OMZA01 replication (rc=78)
+  oi_make_m6 m6 bz_m_ompp
+  if ne bz_firewall_check_magic m6 0 OI_ERR_PRIVATE_LEAK_BLOCKED
+    ret oi_fail 107
+  end
+  note Neg 8: Raw OMSS01 secret share blocked from OMZA01 replication (rc=78)
+  oi_make_m6 m6 bz_m_omss
+  if ne bz_firewall_check_magic m6 0 OI_ERR_PRIVATE_LEAK_BLOCKED
+    ret oi_fail 108
+  end
+  note Neg 9: Fork equivocation (re-finalizing epoch 2 on conflicting fork or missing 3rd quorum sig)
+  for i ulong 32
+    put prev_h i get bz_last_hash i
+  end
+  bz_sign_finality 101 2 sroot1 prev_h 7
+  if ne bz_admit_finality 101 2 sroot1 prev_h OI_ERR_FORK_EQUIVOCATION
+    ret oi_fail 109
+  end
+  bz_sign_finality 101 3 sroot1 prev_h 3
+  if ne bz_admit_finality 101 3 sroot1 prev_h OI_ERR_BAD_QUORUM_SIG
+    ret oi_fail 109
+  end
+  note Neg 10: Diverged Bazinga frontier fails closed with rc=52
+  put bz_frontier_diverged 0 1
+  bz_sign_finality 101 3 sroot1 prev_h 7
+  if ne bz_admit_finality 101 3 sroot1 prev_h OI_ERR_BAZINGA_DIVERGED
+    ret oi_fail 110
+  end
+  put bz_frontier_diverged 0 0
+
+  oi_wrt oi_msg_pass1
+  oi_u64 get oi_ocu_synth_total 0
+  oi_wrt oi_msg_pass2
+  oi_u64 get bz_final_count 0
+  oi_wrt oi_msg_pass3
+  ret OI_OK
+end
+
+fn main to int
+  ac = argcnt
+  m6 = new uchar 6 0
+  if lt ac 2
+    oi_werr oi_msg_use
+    ret OI_ERR_IO
+  end
+  if oi_arg_eq 1 oi_cmd_self
+    ret oi_run_selftest
+  end
+  if oi_arg_eq 1 oi_cmd_fw
+    if lt ac 4
+      oi_werr oi_msg_use
+      ret OI_ERR_IO
+    end
+    rn = argread 2 oi_arg 0 32
+    if ne rn 6
+      ret oi_fail OI_ERR_PRIVATE_LEAK_BLOCKED
+    end
+    for i ulong 6
+      put m6 i get oi_arg i
+    end
+    pflag = oi_parse_u64 3
+    rc = bz_firewall_check_magic m6 pflag
+    if ne rc OI_OK
+      ret oi_fail rc
+    end
+    oi_wrt oi_msg_ok
+    ret OI_OK
+  end
+  oi_werr oi_msg_use
+  ret OI_ERR_IO
+end

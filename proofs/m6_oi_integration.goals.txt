@@ -1,0 +1,10 @@
+theorem M6.revokedMemberNoCredit
+theorem M6.unconsentedComputeRefused
+theorem M6.badTileCertRefused
+theorem M6.privatePayloadBlocked
+theorem M6.unlistedMagicBlocked
+theorem M6.divergedFrontierRefused
+theorem M6.forkEquivocationRefused
+theorem M6.weakQuorumRefused
+theorem M6.validBridgeAdmitted
+theorem M6.finalEpochStep
