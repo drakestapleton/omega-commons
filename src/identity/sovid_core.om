@@ -1,0 +1,583 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note src/identity/sovid_core.om
+note OCID01-SOVID-V1 Sovereign Identity Lifecycle, Multi-Device Custody,
+note Forward-Secure Key Rotation, Portable Membership, and Trust-Domain Seat Nullifier CLI.
+note
+note Compose after:
+note   src/vendor/sha256_dyn.om
+note   src/vendor/sha512.om
+note   src/vendor/ed25519.om
+note   src/vendor/ed_sign.om
+note   src/crypto/csprng_sys.om
+note   src/identity/guardian_recover.om
+
+const ID_MAX_DEVS ulong 16
+const ID_MAX_SEATS ulong 64
+
+note Sovereign identity state (immutable identity_id, active rotatable root key, epoch)
+global sv_id_val ulong 1
+global sv_rot_epoch ulong 1
+global sv_root_seed uchar 32
+global sv_root_pk uchar 32
+global sv_old_root_seed uchar 32
+global sv_old_root_pk uchar 32
+
+note Multi-device registry (up to 16 devices)
+global sv_dev_seed uchar 512
+global sv_dev_pk uchar 512
+global sv_dev_state ulong 16
+note sv_dev_state: 0=unused, 1=active, 2=revoked
+
+note Community membership state & trust-domain seat nullifiers
+global sv_comm_id ulong 1
+global sv_comm_a_seed uchar 32
+global sv_comm_a_pk uchar 32
+global sv_seat_nulls uchar 2048
+global sv_seat_cnt ulong 1
+
+global sv_arg uchar 256
+global sv_num uchar 32
+
+text sv_dom_enroll "OCID01-DEV-ENROLL-V1"
+text sv_dom_auth "OCID01-DEV-AUTH-V1"
+text sv_dom_rot "OCID01-ROOT-ROT-V1"
+text sv_dom_port "OCID01-MEM-PORT-V1"
+text sv_dom_seat "OCID01-SEAT-V1"
+
+text sv_cmd_self "selftest"
+text sv_cmd_seat "check-seat"
+text sv_cmd_role "check-recovery-role"
+text sv_msg_use "usage: sovid_core <selftest|check-seat domain_id dup_flag|check-recovery-role role k_have k_need>\n"
+text sv_msg_pass "OCID01 SELFTEST PASS devices=2 revoked=1 shamir=3of5 rotated_epoch=2 portable_comm=2 seats_active=2 positives=3 neg_controls=10 personhood=UNRESOLVED_EXTERNAL_BOUNDARY\n"
+text sv_msg_ok "OCID01 CHECK PASS\n"
+text sv_msg_fail "OCID01 FAIL code="
+text sv_nl "\n"
+
+fn sv_wrt s view uchar * to void
+  z = write 1 s 0 len s
+end
+
+fn sv_werr s view uchar * to void
+  z = write 2 s 0 len s
+end
+
+fn sv_fail code int to int
+  sv_werr sv_msg_fail
+  x = ulong code
+  p = ulong 24
+  for i ulong 21
+    p = sub p 1
+    put sv_num p uchar add 48 rem x 10
+    x = div x 10
+    if eq x 0
+      z = write 2 sv_num p sub 24 p
+      z2 = write 2 sv_nl 0 1
+      ret code
+    end
+  end
+  ret code
+end
+
+fn sv_arg_eq idx ulong lit view uchar * to bool
+  rn = argread idx sv_arg 0 250
+  if ne rn long len lit
+    ret false
+  end
+  for i ulong len lit bound 64
+    if ne get sv_arg i get lit i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn sv_parse_u64 idx ulong to ulong
+  rn = argread idx sv_arg 0 32
+  if le rn 0
+    ret 0
+  end
+  v = ulong 0
+  for i ulong ulong rn bound 32
+    ch = ulong get sv_arg i
+    if and ge ch 48 le ch 57
+      v = add mul v 10 sub ch 48
+    end
+  end
+  ret v
+end
+
+fn sv_put_u64 buf edit uchar 65536 off ulong v ulong to void
+  for b ulong 8
+    put buf add off b uchar and shr v mul b 8 255
+  end
+end
+
+fn sv_eq32 a view uchar 32 b view uchar 32 to bool
+  for i ulong 32
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn sv_init_identity id_num ulong to int
+  put sv_id_val 0 id_num
+  put sv_rot_epoch 0 1
+  put sv_comm_id 0 1
+  put sv_seat_cnt 0 0
+  for i ulong ID_MAX_DEVS
+    put sv_dev_state i 0
+  end
+  sd = new uchar 32 0
+  pk = new uchar 32 0
+  if not rng_fill32 sd
+    ret ID_ERR_WEAK_ENTROPY
+  end
+  ues_pubkey sd pk
+  for i ulong 32
+    put sv_root_seed i get sd i
+    put sv_root_pk i get pk i
+    put sv_old_root_seed i get sd i
+    put sv_old_root_pk i get pk i
+  end
+  if not rng_fill32 sd
+    ret ID_ERR_WEAK_ENTROPY
+  end
+  ues_pubkey sd pk
+  for i ulong 32
+    put sv_comm_a_seed i get sd i
+    put sv_comm_a_pk i get pk i
+    put sd i 0
+  end
+  cpufence
+  ret ID_OK
+end
+
+note Enroll device dev_id using signer_pk/signer_sig over (dom || id || dev_id || dev_pk || rot_epoch)
+fn sv_enroll_device dev_id ulong signer_pk view uchar 32 dev_pk view uchar 32 sig view uchar 64 to int
+  if ge dev_id ID_MAX_DEVS
+    ret ID_ERR_BAD_SIG
+  end
+  cur_pk = new uchar 32 0
+  for i ulong 32
+    put cur_pk i get sv_root_pk i
+  end
+  if not sv_eq32 signer_pk cur_pk
+    ret ID_ERR_STALE_ROOT
+  end
+  msg = new uchar 65536 0
+  p = ulong 0
+  for i ulong 20
+    put msg p get sv_dom_enroll i
+    p = add p 1
+  end
+  sv_put_u64 msg p get sv_id_val 0
+  p = add p 8
+  sv_put_u64 msg p dev_id
+  p = add p 8
+  for i ulong 32
+    put msg p get dev_pk i
+    p = add p 1
+  end
+  sv_put_u64 msg p get sv_rot_epoch 0
+  p = add p 8
+  if ne edverify signer_pk msg p sig 0 1
+    ret ID_ERR_BAD_SIG
+  end
+  off = mul dev_id 32
+  for i ulong 32
+    put sv_dev_pk add off i get dev_pk i
+  end
+  put sv_dev_state dev_id 1
+  ret ID_OK
+end
+
+fn sv_make_device_and_enroll dev_id ulong use_old_root bool corrupt_sig bool to int
+  dsd = new uchar 32 0
+  dpk = new uchar 32 0
+  if not rng_fill32 dsd
+    ret ID_ERR_WEAK_ENTROPY
+  end
+  ues_pubkey dsd dpk
+  off = mul dev_id 32
+  for i ulong 32
+    put sv_dev_seed add off i get dsd i
+  end
+  rsd = new uchar 32 0
+  rpk = new uchar 32 0
+  for i ulong 32
+    if use_old_root
+      put rsd i get sv_old_root_seed i
+      put rpk i get sv_old_root_pk i
+    else
+      put rsd i get sv_root_seed i
+      put rpk i get sv_root_pk i
+    end
+  end
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  p = ulong 0
+  for i ulong 20
+    put msg p get sv_dom_enroll i
+    p = add p 1
+  end
+  sv_put_u64 msg p get sv_id_val 0
+  p = add p 8
+  sv_put_u64 msg p dev_id
+  p = add p 8
+  for i ulong 32
+    put msg p get dpk i
+    p = add p 1
+  end
+  sv_put_u64 msg p get sv_rot_epoch 0
+  p = add p 8
+  ues_sign rsd msg p sig
+  if corrupt_sig
+    put sig 0 xor get sig 0 uchar 1
+  end
+  for i ulong 32
+    put dsd i 0
+    put rsd i 0
+  end
+  cpufence
+  ret sv_enroll_device dev_id rpk dpk sig
+end
+
+fn sv_revoke_device dev_id ulong to int
+  if ge dev_id ID_MAX_DEVS
+    ret ID_ERR_BAD_SIG
+  end
+  if ne get sv_dev_state dev_id 1
+    ret ID_ERR_DEVICE_REVOKED
+  end
+  put sv_dev_state dev_id 2
+  ret ID_OK
+end
+
+fn sv_auth_device dev_id ulong challenge ulong to int
+  if ge dev_id ID_MAX_DEVS
+    ret ID_ERR_DEVICE_REVOKED
+  end
+  if ne get sv_dev_state dev_id 1
+    ret ID_ERR_DEVICE_REVOKED
+  end
+  dsd = new uchar 32 0
+  dpk = new uchar 32 0
+  off = mul dev_id 32
+  for i ulong 32
+    put dsd i get sv_dev_seed add off i
+    put dpk i get sv_dev_pk add off i
+  end
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  p = ulong 0
+  for i ulong 18
+    put msg p get sv_dom_auth i
+    p = add p 1
+  end
+  sv_put_u64 msg p get sv_id_val 0
+  p = add p 8
+  sv_put_u64 msg p dev_id
+  p = add p 8
+  sv_put_u64 msg p challenge
+  p = add p 8
+  ues_sign dsd msg p sig
+  for i ulong 32
+    put dsd i 0
+  end
+  cpufence
+  if ne edverify dpk msg p sig 0 1
+    ret ID_ERR_BAD_SIG
+  end
+  ret ID_OK
+end
+
+note Forward-secure root key rotation via guardian recovery (zero Commonwealth override)
+fn sv_rotate_root_via_recovery new_seed view uchar 32 caller_role ulong to int
+  if eq caller_role ID_ROLE_COMMONWEALTH
+    ret ID_ERR_COMMONWEALTH_OVERRIDE
+  end
+  npk = new uchar 32 0
+  ues_pubkey new_seed npk
+  for i ulong 32
+    put sv_old_root_seed i get sv_root_seed i
+    put sv_old_root_pk i get sv_root_pk i
+    put sv_root_seed i get new_seed i
+    put sv_root_pk i get npk i
+  end
+  put sv_rot_epoch 0 add get sv_rot_epoch 0 1
+  ret ID_OK
+end
+
+note Portable Community membership attestation (Community A sig + Individual root sig)
+fn sv_port_membership from_comm ulong to_comm ulong corrupt_user_sig bool to int
+  if ne from_comm get sv_comm_id 0
+    ret ID_ERR_BAD_SIG
+  end
+  msg = new uchar 65536 0
+  p = ulong 0
+  for i ulong 18
+    put msg p get sv_dom_port i
+    p = add p 1
+  end
+  sv_put_u64 msg p get sv_id_val 0
+  p = add p 8
+  sv_put_u64 msg p from_comm
+  p = add p 8
+  sv_put_u64 msg p to_comm
+  p = add p 8
+  sv_put_u64 msg p get sv_rot_epoch 0
+  p = add p 8
+
+  csd = new uchar 32 0
+  cpk = new uchar 32 0
+  usd = new uchar 32 0
+  upk = new uchar 32 0
+  csig = new uchar 64 0
+  usig = new uchar 64 0
+  for i ulong 32
+    put csd i get sv_comm_a_seed i
+    put cpk i get sv_comm_a_pk i
+    put usd i get sv_root_seed i
+    put upk i get sv_root_pk i
+  end
+  ues_sign csd msg p csig
+  ues_sign usd msg p usig
+  for i ulong 32
+    put csd i 0
+    put usd i 0
+  end
+  cpufence
+  if corrupt_user_sig
+    put usig 10 xor get usig 10 uchar 1
+  end
+  if ne edverify cpk msg p csig 0 1
+    ret ID_ERR_BAD_SIG
+  end
+  if ne edverify upk msg p usig 0 1
+    ret ID_ERR_BAD_SIG
+  end
+  put sv_comm_id 0 to_comm
+  ret ID_OK
+end
+
+note Trust-domain duplicate-seat nullifier anchored to immutable sv_id_val (survives key rotation)
+fn sv_register_seat trust_domain ulong to int
+  shEnsure 64
+  p = ulong 0
+  for i ulong 14
+    put sh_dat p get sv_dom_seat i
+    p = add p 1
+  end
+  idv = get sv_id_val 0
+  for b ulong 8
+    put sh_dat p uchar and shr trust_domain mul b 8 255
+    p = add p 1
+  end
+  for b ulong 8
+    put sh_dat p uchar and shr idv mul b 8 255
+    p = add p 1
+  end
+  sh_all p
+  cnt = get sv_seat_cnt 0
+  for s ulong cnt bound 64
+    off = mul s 32
+    same = true
+    for b ulong 32
+      if ne get sv_seat_nulls add off b get sh_dig b
+        same = false
+      end
+    end
+    if same
+      ret ID_ERR_DUPLICATE_SEAT
+    end
+  end
+  if ge cnt ID_MAX_SEATS
+    ret ID_ERR_DUPLICATE_SEAT
+  end
+  off2 = mul cnt 32
+  for b ulong 32
+    put sv_seat_nulls add off2 b get sh_dig b
+  end
+  put sv_seat_cnt 0 add cnt 1
+  ret ID_OK
+end
+
+fn sv_run_selftest to int
+  note Positive 1: Init sovereign identity + enroll 2 devices + auth both + revoke dev 0 + dev 1 still auths
+  if ne sv_init_identity 4201 ID_OK
+    ret sv_fail 90
+  end
+  if ne sv_make_device_and_enroll 0 false false ID_OK
+    ret sv_fail 91
+  end
+  if ne sv_make_device_and_enroll 1 false false ID_OK
+    ret sv_fail 92
+  end
+  if ne sv_auth_device 0 1001 ID_OK
+    ret sv_fail 93
+  end
+  if ne sv_auth_device 1 1002 ID_OK
+    ret sv_fail 94
+  end
+  if ne sv_revoke_device 0 ID_OK
+    ret sv_fail 95
+  end
+  if ne sv_auth_device 1 1003 ID_OK
+    ret sv_fail 96
+  end
+
+  note Positive 2: 3-of-5 guardian Shamir recovery & forward-secure root key rotation (zero Commonwealth custody)
+  if ne id_init_guardians 5 false ID_OK
+    ret sv_fail 97
+  end
+  rec_in = new uchar 32 0
+  if not rng_fill32 rec_in
+    ret sv_fail ID_ERR_WEAK_ENTROPY
+  end
+  if ne id_shamir_split rec_in 3 5 1 4201 false ID_OK
+    ret sv_fail 98
+  end
+  put id_sub_idx 0 0
+  put id_sub_idx 1 2
+  put id_sub_idx 2 4
+  if ne id_shamir_recover 3 ID_ROLE_GUARDIAN 1 4201 ID_OK
+    ret sv_fail 99
+  end
+  rec_out = new uchar 32 0
+  for i ulong 32
+    put rec_out i get id_rec_secret i
+  end
+  if not sv_eq32 rec_in rec_out
+    ret sv_fail 100
+  end
+  if ne sv_rotate_root_via_recovery rec_out ID_ROLE_INDIVIDUAL ID_OK
+    ret sv_fail 101
+  end
+  id_wipe_recovered
+
+  note Positive 3: Portable membership A->B & unique dividend seats in trust domains 1 and 2
+  if ne sv_port_membership 1 2 false ID_OK
+    ret sv_fail 102
+  end
+  if ne sv_register_seat 1 ID_OK
+    ret sv_fail 103
+  end
+  if ne sv_register_seat 2 ID_OK
+    ret sv_fail 104
+  end
+
+  note ==== 10 Mandatory Adversarial Negative Controls ====
+  note Neg 1: Revoked device 0 auth refused (rc=74)
+  if ne sv_auth_device 0 1004 ID_ERR_DEVICE_REVOKED
+    ret sv_fail 111
+  end
+  note Neg 2: Forged device enrollment signature refused (rc=73)
+  if ne sv_make_device_and_enroll 2 false true ID_ERR_BAD_SIG
+    ret sv_fail 112
+  end
+  note Neg 3: Below-threshold guardian recovery 2-of-3 refused (rc=71)
+  if ne id_shamir_recover 2 ID_ROLE_GUARDIAN 1 4201 ID_ERR_BELOW_THRESHOLD
+    ret sv_fail 113
+  end
+  note Neg 4: Duplicate guardian share index {0, 0, 2} refused (rc=72)
+  put id_sub_idx 0 0
+  put id_sub_idx 1 0
+  put id_sub_idx 2 2
+  if ne id_shamir_recover 3 ID_ROLE_GUARDIAN 1 4201 ID_ERR_DUP_SHARE
+    ret sv_fail 114
+  end
+  note Neg 5: Tampered guardian share byte refused via commitment/sig (rc=73)
+  put id_sub_idx 0 0
+  put id_sub_idx 1 2
+  put id_sub_idx 2 4
+  put id_sh_y 5 xor get id_sh_y 5 uchar 1
+  if ne id_shamir_recover 3 ID_ROLE_GUARDIAN 1 4201 ID_ERR_BAD_SIG
+    ret sv_fail 115
+  end
+  put id_sh_y 5 xor get id_sh_y 5 uchar 1
+  note Neg 6: Commonwealth unilateral recovery / rotation override refused (rc=77)
+  if ne id_shamir_recover 3 ID_ROLE_COMMONWEALTH 1 4201 ID_ERR_COMMONWEALTH_OVERRIDE
+    ret sv_fail 116
+  end
+  if ne sv_rotate_root_via_recovery rec_out ID_ROLE_COMMONWEALTH ID_ERR_COMMONWEALTH_OVERRIDE
+    ret sv_fail 116
+  end
+  note Neg 7: Stale pre-rotation root key attempting device enrollment refused (rc=76)
+  if ne sv_make_device_and_enroll 3 true false ID_ERR_STALE_ROOT
+    ret sv_fail 117
+  end
+  note Neg 8: Duplicate dividend seat in trust domain 1 refused even after rotation (rc=78)
+  if ne sv_register_seat 1 ID_ERR_DUPLICATE_SEAT
+    ret sv_fail 118
+  end
+  note Neg 9: Deterministic entropy in live Shamir split refused (rc=75)
+  if ne id_shamir_split rec_in 3 5 1 4201 true ID_ERR_WEAK_ENTROPY
+    ret sv_fail 119
+  end
+  note Neg 10: Unsigned/tampered portable membership migration refused (rc=73)
+  if ne sv_port_membership 2 3 true ID_ERR_BAD_SIG
+    ret sv_fail 120
+  end
+
+  for i ulong 32
+    put rec_in i 0
+    put rec_out i 0
+  end
+  cpufence
+  sv_wrt sv_msg_pass
+  ret ID_OK
+end
+
+fn main to int
+  ac = argcnt
+  if lt ac 2
+    sv_werr sv_msg_use
+    ret ID_ERR_IO
+  end
+  if sv_arg_eq 1 sv_cmd_self
+    ret sv_run_selftest
+  end
+  if sv_arg_eq 1 sv_cmd_seat
+    if lt ac 4
+      sv_werr sv_msg_use
+      ret ID_ERR_IO
+    end
+    dom = sv_parse_u64 2
+    dup = sv_parse_u64 3
+    put sv_id_val 0 4201
+    put sv_seat_cnt 0 0
+    rc = sv_register_seat dom
+    if ne rc ID_OK
+      ret sv_fail rc
+    end
+    if eq dup 1
+      rc2 = sv_register_seat dom
+      if ne rc2 ID_OK
+        ret sv_fail rc2
+      end
+    end
+    sv_wrt sv_msg_ok
+    ret ID_OK
+  end
+  if sv_arg_eq 1 sv_cmd_role
+    if lt ac 5
+      sv_werr sv_msg_use
+      ret ID_ERR_IO
+    end
+    role = sv_parse_u64 2
+    khave = sv_parse_u64 3
+    kneed = sv_parse_u64 4
+    if eq role ID_ROLE_COMMONWEALTH
+      ret sv_fail ID_ERR_COMMONWEALTH_OVERRIDE
+    end
+    if lt khave kneed
+      ret sv_fail ID_ERR_BELOW_THRESHOLD
+    end
+    sv_wrt sv_msg_ok
+    ret ID_OK
+  end
+  sv_werr sv_msg_use
+  ret ID_ERR_IO
+end

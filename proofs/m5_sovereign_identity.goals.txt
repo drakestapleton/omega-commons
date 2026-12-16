@@ -1,0 +1,10 @@
+theorem M5.revokedDeviceRefused
+theorem M5.commonwealthOverrideRefused
+theorem M5.belowThresholdRefused
+theorem M5.duplicateShareRefused
+theorem M5.tamperedShareRefused
+theorem M5.staleRootRefused
+theorem M5.duplicateSeatRefused
+theorem M5.validRecoveryAdmitted
+theorem M5.validSeatAdmitted
+theorem M5.rotationEpochStep
