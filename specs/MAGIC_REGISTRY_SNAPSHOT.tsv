@@ -1,0 +1,75 @@
+magic	domain_tag	bytes	owning_repo	spec_path	status	purpose
+OMPR01	OMPR01-REALM-V1	192	omega-halo	docs/WAIST_V1.md	ACTIVE	Personal Realm certificate binding droid key to owner root
+OMHLV1	OMHLV1-LEASE-V1	192	omega-halo	docs/WAIST_V1.md	ACTIVE	Turing-rewarded Halo egress lease
+OMQT01	OMQT01-QUAR-V1	176	omega-halo	docs/WAIST_V1.md	ACTIVE	Monotonic Ed25519 quarantine atom
+OMEN01	OMEN01-ENROLL-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Self-service Halo enrollment wire protocol
+OMSD01	OMSD01-SEEDDIR-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Signed binary Halo seed directory
+OMBN01	OMBN01-SHARD-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Nonce-bound useful science shard work bundle
+OMHC01	OMHC01-RCPT-V1	176	omega-halo	docs/WAIST_V1.md	ACTIVE	Signed Halo exit consumption receipt (renamed from colliding OMCR01)
+OMST01	OMST01-STRIPE-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Systematic K-of-N GF(256) Reed-Solomon striped cell
+OMWH01	OMWH01-WORMHOLE-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Personal OMPR01 blind-relay wormhole envelope
+OMWQ01	OMWQ01-QUORUM-V1	256	omega-halo	docs/WAIST_V1.md	ACTIVE	3-witness Peer Witness Quorum receipt
+OMDH01	OMDH01-HASHBRIDGE-V1	192	omega-halo	docs/WAIST_V1.md	ACTIVE	Dual-hash SHA-256 to SHA3-256 lineage bridge
+OMZK01	OMZK01-BLIND-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Decentralized F_p2 ZK-STARK blind Turing epoch credential with nullifier
+OMIR01	OMIR01-CACHE-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Content-addressed portable OSC1IR capsule and local ISA cache binding
+OML301	OML301-TUN-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Framed Layer-3 IPv4/UDP/QUIC TUN/utun encrypted carrier over Halo
+OMP2P1	OMP2P1-PUNCH-V1	192	omega-halo	docs/WAIST_V1.md	ACTIVE	Mutual-OMPR01 Direct P2P NAT hole-punch probe and K-of-N fallback
+OMSW01	OMSW01-GRID-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Verifiable Turing-settled portable IR compute and oh-infer dispatch envelope
+OMIF01	OMIF01-INFER-V1	256	omega-halo	docs/WAIST_V1.md	ACTIVE	Deterministic inference logit/token checkpoint receipt for spot-audit slashing
+OMUP01	OMUP01-UPGRADE-V1	384	omega-halo	docs/WAIST_V1.md	ACTIVE	Proof-carrying timelocked dual-gate binary/IR self-upgrade capsule with counter-proof veto and local OMPR01 pin sovereignty
+OMDT01	OMDT01-DTN-V1	variable	omega-halo	docs/WAIST_V1.md	ACTIVE	Encrypted store-and-forward delay-tolerant opportunistic lattice bundle
+OMPC01	OMPC01-GENESIS-V1	128	p2126/omega-principia	paper/omega_genesis_v1.tex	ACTIVE	OMEGA-GENESIS proof-gated compute certificate
+OMBG01	OMBG01-MESH-V1	variable	p2126/omega-principia	paper/omega_genesis_v1.tex	ACTIVE	OMEGA-GENESIS Organ 3 post-quantum 3-node LAN mesh
+OMIN01	OMIN01-INTENT-V1	256	p2126/omega-inspector	spec/OMIN01.md	ACTIVE	Signed execution intent and cycle/fd budget capsule
+OMRC01	OMRC01-RECEIPT-V1	512	p2126/interplane-native	spec/OMRC01.md	ACTIVE	Signed proof-carrying landing receipt capsule
+OMFB01	OMFB01-LEASE-V1	256	p2126/synapse-claims	spec/OMFB01.md	ACTIVE	Signed capability and hardware resource lease
+OMSC01	OMSC01-CAPSULE-V1	672	p2126/omega-inspector	spec/OMSC01.md	ACTIVE	Scientific proof-carrying collider capsule
+OMCR01	OMCR01_SIG_V1	288	omega-immortal	spec/OMCR01.md	ACTIVE	Immortal Omega content-addressed proof certificate and crumb ledger
+OMUM01	OMUM01-MECH-V1	variable	omega-immortal	spec/OMUM01.md	ACTIVE	Universal Mechanism IR with distinguishing witness and CXNEUR01 binding
+OMPT01	OMPT01-PERIODIC-V1	variable	omega-immortal	docs/MASTER-PLAN.md	ACTIVE	Periodic Table of Intelligence mechanism taxonomy superseding retired OMMX01
+OMIA01	OMIA01-ATLAS-V1	variable	omega-immortal	docs/MASTER-PLAN.md	ACTIVE	7-dimension mechanism interference atlas
+OMGN01	OMGN01-PROMOTE-V1	256	omega-immortal	docs/MASTER-PLAN.md	ACTIVE	Immortal Omega mechanism promotion capsule
+OMEV01	OMEV01-KERNEL-V1	variable	omega-evidentia	README.md	ACTIVE	Pure-OM-2 deductive proof kernel certificate
+OMEC01	OMEC01-EMPIRICAL-V1	variable	omega-evidentia	README.md	ACTIVE	3-axis empirical evidence lattice certificate
+OM4D01	OM4D01-CAUSAL-V1	variable	omega-mind4d	README.md	ACTIVE	4D causal-cone and Z4 holonomy memory graph
+OMZA01	OMZA01-LATTICE-V1	variable	bazinga	README.md	ACTIVE	Confluent Proof Lattice state atom
+OMTN01	OMTN01-TUNNEL-V1	variable	omega-droid-net	README.md	ACTIVE	Mutual-Ed25519 encrypted Bazinga peer tunnel
+OMDI01	OMDI01-V2	200	omega-mandate	src/identity.om	PRIVATE_PILOT	Owner-signed droid identity certificate binding weights_sha256
+OMDC01	OMDC01-CHALRESP-V1	variable	omega-mandate	docs/Trust-boundaries.md	PRIVATE_PILOT	Droid challenge response bound to exact quote
+OMWT01	OMWT01-WITNESS-V1	184	omega-mandate	docs/Trust-boundaries.md	PRIVATE_PILOT	External monotonic rollback witness record
+OMMC01	OMMC01-CHAL-V1	144	omega-mandate	docs/Trust-boundaries.md	PRIVATE_PILOT	Independent enforcing provider challenge (renamed from colliding OMPC01 in omega-mandate c2138bd)
+OMMB01	OMMB01-HOLD-V1	160	omega-mandate	docs/Trust-boundaries.md	PRIVATE_PILOT	Atomic budget coordinator hold (renamed from colliding OMBG01 in omega-mandate c2138bd)
+OMRCPT01	OMRCPT01-PROV-V1	160	omega-mandate	docs/Trust-boundaries.md	PRIVATE_PILOT	Outcome-specific enforcing provider receipt
+OHCS01	OHCS01-CONST-V1	192	open-humanity	om/const_gate.om	ACTIVE	Signed OpenHumanity constitutional compliance receipt
+OHCN01	OHCN01-CONSENT-V1	192	open-humanity	om/firewall_core.om	ACTIVE	Signed OpenHumanity human outbound consent record
+OHTX01	OHTX01-EXPORT-V1	192	open-humanity	om/firewall_core.om	ACTIVE	Signed OpenHumanity provenance export record
+OHRL01	OHRL01-RELAY-V1	variable	open-humanity	om/oh_relay_core.om	ACTIVE	Agile OpenHumanity peer-help encrypted relay frame
+OMVT01	OMVT01-BODY-V1	variable	omega-mandate	src/vault/vault_store.om	PRIVATE_PILOT	Argon2id + HKDF + ChaCha20-Poly1305 encrypted local vault
+OMDK01	OMDK01-WRAP-V1	variable	omega-mandate	src/vault/vault_store.om	PRIVATE_PILOT	Device-wrapped local vault master key envelope
+OMSS01	OMSS01-SHARE	148	omega-mandate	src/crypto/shamir.om	PRIVATE_PILOT	k-of-n Shamir threshold recovery share bound to root commit
+OMDR02	OMDR02-REVOKE-V1	144	omega-mandate	src/vault/device_recovery.om	PRIVATE_PILOT	Signed lost-device revocation certificate
+OMREL01	OMREL01-MANIFEST-V1	variable	omega-mandate	src/gate_a/release_prov.om	PRIVATE_PILOT	Ed25519-signed release provenance manifest
+OMWDR01	OMWDR01-WITHDRAW-V1	variable	omega-mandate	src/gate_a/release_prov.om	PRIVATE_PILOT	Ed25519-signed emergency release withdrawal certificate
+OMLOOM01	OMLOOM01_RELEASE_V1	variable	omega-loom	spec/OMLOOM01.md	ACTIVE	Immutable strand composition manifest and release gate contract
+OM4D02	OM4D02-HYPEREDGE-V1	variable	omega-loom	spec/epistemic-contract.md	ACTIVE	OM4D01-compatible epistemic shard with triple-and-higher hyperedges
+OMEV02	OMEV02-SLAB-V1	variable	omega-evidentia	specs/OMEV02_MERKLE_DAG_SPEC.md	ACTIVE	Content-addressed Merkle-DAG dependent-type-theory proof slab lifting OMEV01 expression ceiling
+OMHINC01	OMHINC01-CACHE-V1	variable	omega-conductor	docs/evidence/m3_cache_format.md	ACTIVE	Omega Conductor shared-foundation hidden-state increment cache header (8-byte magic)
+OMHDLT01	OMHDLT01-DELTA-V1	variable	omega-conductor	docs/evidence/m3_cache_format.md	ACTIVE	Omega Conductor sparse residual delta cache header (8-byte magic)
+OMMLGT01	OMMLGT01-LOGIT-V1	variable	omega-conductor	docs/evidence/m3_cache_format.md	ACTIVE	Omega Conductor merged specialist logit cache header (8-byte magic)
+OMLMPRB1	OMLMPRB1-PROBE-V1	variable	omega-loom	src/loom_core.om	ACTIVE	Omega Loom deterministic multi-probe strand reference dump with 64-byte header and FNV-64 integrity checksums (fixtures/m1_cpu15m_probes.bin)
+OMWN01	OMWN01-WITNESS-V1	variable	omega-mv	spec/OMWN01_WITNESS.md	ACTIVE	OM-3 four-channel Witness arithmetic record (P,N,R_alg,R_trunc), scale/units, 8-bit ObserverMask, source commitment, and FNV-64 integrity checksum
+OMWD01	OMWD01-DESC-V1	variable	omega-mv	spec/OMWN01_WITNESS.md	ACTIVE	OM-3 typed algebraic law descriptor separating ASSOC_MATH, ASSOC_REP, COMM, DIST, ENCLOSURE_PRESERVING, and REV_MODE
+OM3C01	OM3C01-REWRITE-V1	variable	omega-mv	spec/omegese-om3.md	ACTIVE	OM-3 observation-directed compiler rewrite certificate binding domain bounds, 8-bit ObserverMask, source/target FNV-64 digests, and FNV-64 integrity checksum
+OM4C01	OM4C01-CAPABILITY-V1	variable	omega-mv	spec/omegese-om4.md	ACTIVE	OM-4 capability capsule (omega.profile.4) binding 10 core objects, 14 mandatory fields, 8-bit ObserverMask, epistemic non-promotion, 4-axis retention, SHA-256 proof digest, and FNV-64 integrity checksum
+OMCT01	OMCT01-TRACE-V1	variable	zinga:omega-chronicle	code:spec_OMCT01.md	ACTIVE	Pure-OM-2 content-addressed coding session trace slab with streaming OMLZ1 compression, SHA-256 hash chain, ADR 0025 causal parent links, OM-3 ObserverMask honesty counters, OM4D02 epistemic states, and ADR 0047 Personal Data Firewall redaction spans
+OMAU01	OMAU01-STREAM-V1	variable	zinga:omega-audio	code:spec_OMAU01.md	ACTIVE	Pure-OM-2 integer-exact lossless audio streaming sub-data-type with 5-20ms self-syncing AUF1 frames, reversible multi-channel lifting, fixed-point Q15 LPC/NLMS, partitioned Rice/rANS12, SHA-256 chain, OM-3 ObserverMask honesty, OMEV01 formal proof, and OMDB-CODEC-V1 database sub-value envelope
+OMPOST01	OMPOST01-CAPSULE-V1	variable	omega-post	spec/OMPOST01.md	ACTIVE	Droid-native communication capsule with scoped capabilities, Living State Object DAG, Proof-of-Care bond, and OMCG01 send lock (M1 verified commit 5461b00)
+OMPL01	OMPL01-POOL-V1	variable	open-intelligence	docs/PROTOCOL-OMPL01-OMPP01.md	ACTIVE	Ed25519 pool membership, predecessor-bound epochs, policy and cumulative revocation
+OMPP01	OMPP01-STAGE-V1	variable	open-intelligence	docs/PROTOCOL-OMPL01-OMPP01.md	ACTIVE	Layer activation bound to model, session, position, stage and Omega tile certificate
+OCSPEC	OCSPEC01-RIGHTS-V1	variable	omega-commons	specs/OCSPEC.md	RESERVED	Constitutional specification and clause-to-code-to-proof traceability manifest
+OCSH01	OCSH01-SHADOW-V1	variable	omega-commons	specs/OCSH01.md	RESERVED	Six-region digital shadow, purpose-bound expiring revocable relational consent, and derived-data lineage envelope
+OCFD01	OCFD01-FEDERAL-V1	variable	omega-commons	specs/OCFD01.md	RESERVED	Three-tier federalism charter floor, protected-rights upgrade ratchet, due-process severance, and user-authorized fork manifest
+OCEC01	OCEC01-SETTLE-V1	variable	omega-commons	specs/OCEC01.md	RESERVED	Settlement-specific Goldilocks F_p2 STARK proof, capped-return flat-dividend epoch ledger, and cross-fork payment nullifiers
+OCFS01	OCFS01-FEDSTAT-V1	variable	omega-commons	specs/OCFS01.md	RESERVED	Threshold-BFV and privacy-budgeted federated Community statistics envelope
+OCID01	OCID01-SOVID-V1	variable	omega-commons	specs/OCID01.md	RESERVED	Sovereign multi-device identity, key rotation chain, guardian Shamir recovery wrapper, and trust-domain seat nullifier
+OCOI01	OCOI01-BRIDGE-V1	variable	omega-commons	specs/OCOI01.md	RESERVED	Versioned Open Intelligence, Omega Tile, Bazinga, SI-2, Open Humanity, and Omega Mandate constitutional bridge contract
