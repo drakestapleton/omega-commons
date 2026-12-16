@@ -66,10 +66,10 @@ OMAU01	OMAU01-STREAM-V1	variable	zinga:omega-audio	code:spec_OMAU01.md	ACTIVE	Pu
 OMPOST01	OMPOST01-CAPSULE-V1	variable	omega-post	spec/OMPOST01.md	ACTIVE	Droid-native communication capsule with scoped capabilities, Living State Object DAG, Proof-of-Care bond, and OMCG01 send lock (M1 verified commit 5461b00)
 OMPL01	OMPL01-POOL-V1	variable	open-intelligence	docs/PROTOCOL-OMPL01-OMPP01.md	ACTIVE	Ed25519 pool membership, predecessor-bound epochs, policy and cumulative revocation
 OMPP01	OMPP01-STAGE-V1	variable	open-intelligence	docs/PROTOCOL-OMPL01-OMPP01.md	ACTIVE	Layer activation bound to model, session, position, stage and Omega tile certificate
-OCSPEC	OCSPEC01-RIGHTS-V1	variable	omega-commons	specs/OCSPEC.md	RESERVED	Constitutional specification and clause-to-code-to-proof traceability manifest
-OCSH01	OCSH01-SHADOW-V1	variable	omega-commons	specs/OCSH01.md	RESERVED	Six-region digital shadow, purpose-bound expiring revocable relational consent, and derived-data lineage envelope
-OCFD01	OCFD01-FEDERAL-V1	variable	omega-commons	specs/OCFD01.md	RESERVED	Three-tier federalism charter floor, protected-rights upgrade ratchet, due-process severance, and user-authorized fork manifest
-OCEC01	OCEC01-SETTLE-V1	variable	omega-commons	specs/OCEC01.md	RESERVED	Settlement-specific Goldilocks F_p2 STARK proof, capped-return flat-dividend epoch ledger, and cross-fork payment nullifiers
-OCFS01	OCFS01-FEDSTAT-V1	variable	omega-commons	specs/OCFS01.md	RESERVED	Threshold-BFV and privacy-budgeted federated Community statistics envelope
-OCID01	OCID01-SOVID-V1	variable	omega-commons	specs/OCID01.md	RESERVED	Sovereign multi-device identity, key rotation chain, guardian Shamir recovery wrapper, and trust-domain seat nullifier
-OCOI01	OCOI01-BRIDGE-V1	variable	omega-commons	specs/OCOI01.md	RESERVED	Versioned Open Intelligence, Omega Tile, Bazinga, SI-2, Open Humanity, and Omega Mandate constitutional bridge contract
+OCSPEC	OCSPEC01-RIGHTS-V1	variable	omega-commons	specs/OCSPEC.md	ACTIVE	Constitutional specification and clause-to-code-to-proof traceability manifest
+OCSH01	OCSH01-SHADOW-V1	variable	omega-commons	specs/OCSH01.md	ACTIVE	Six-region digital shadow, purpose-bound expiring revocable relational consent, and derived-data lineage envelope
+OCFD01	OCFD01-FEDERAL-V1	variable	omega-commons	specs/OCFD01.md	ACTIVE	Three-tier federalism charter floor, protected-rights upgrade ratchet, due-process severance, and user-authorized fork manifest
+OCEC01	OCEC01-SETTLE-V1	variable	omega-commons	specs/OCEC01.md	ACTIVE	Settlement-specific Goldilocks F_p2 STARK proof, capped-return flat-dividend epoch ledger, and cross-fork payment nullifiers
+OCFS01	OCFS01-FEDSTAT-V1	variable	omega-commons	specs/OCFS01.md	ACTIVE	Threshold-BFV and privacy-budgeted federated Community statistics envelope
+OCID01	OCID01-SOVID-V1	variable	omega-commons	specs/OCID01.md	ACTIVE	Sovereign multi-device identity, key rotation chain, guardian Shamir recovery wrapper, and trust-domain seat nullifier
+OCOI01	OCOI01-BRIDGE-V1	variable	omega-commons	specs/OCOI01.md	ACTIVE	Versioned Open Intelligence, Omega Tile, Bazinga, SI-2, Open Humanity, and Omega Mandate constitutional bridge contract
