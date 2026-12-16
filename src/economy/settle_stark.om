@@ -134,6 +134,7 @@ text ec_t_magic "OCEC01"
 text ec_t_dom "OMEGA-COMMONS-STARK-SETTLE-V1"
 text ec_t_fs "OCEC01-FS-V1"
 text ec_t_pow "OCEC01-POW-V1"
+text ec_t_state "OCEC01-STATE-V1"
 text ec_t_ltr "OCEC_LEAF_TR_V1"
 text ec_t_lcp "OCEC_LEAF_CP_V1"
 text ec_t_lfr "OCEC_LEAF_FR_V1"
@@ -144,8 +145,9 @@ text ec_c_prove "prove"
 text ec_c_verify "verify"
 text ec_c_pext "prove-ext"
 text ec_c_vext "verify-ext"
+text ec_c_droot "derive-root"
 
-text ec_m_use "usage: settle_stark selftest | prove <out> | verify <in> | prove-ext <settle.tsv> <out> | verify-ext <stmt.tsv> <in>\n"
+text ec_m_use "usage: settle_stark selftest | prove <out> | verify <in> | prove-ext <settle.tsv> <out> | verify-ext <stmt.tsv> <in> | derive-root <stmt.tsv>\n"
 text ec_m_self "OCEC01 SELFTEST PASS air_cols=39 constr=51 base_field_bits=64 challenge_field=F_{p^2} extension_degree=2 blowup=8 queries=67 pow_bits=20 proven_johnson_bits=120.5 conjectured_soundness_bits=128.0 zk_blinded=true blind_rand=96 proof_verified=PASS neg_controls=10/10\n"
 text ec_m_prv "OCEC01 PROVE PASS queries=67 pow_bits=20 proven_johnson_bits=120.5 conjectured_soundness_bits=128.0 zk_blinded=true bytes="
 text ec_m_ver "OCEC01 VERIFY PASS queries=67 pow_bits=20 proven_johnson_bits=120.5 conjectured_soundness_bits=128.0 zk_blinded=true proof_verified=PASS\n"
@@ -2054,6 +2056,79 @@ fn ec_build_ext_trace to int
   ret EC_OK
 end
 
+note Deterministically derive curr_root = SHA-256("OCEC01-STATE-V1" || chain || prev || pub[0..5])
+fn ec_derive_exp_curr_root dst edit uchar 32 to void
+  shEnsure 160
+  p = ulong 0
+  dl = len ec_t_state
+  for i ulong dl bound 32
+    put sh_dat p get ec_t_state i
+    p = add p 1
+  end
+  for i ulong 32
+    put sh_dat p get ec_exp_chain i
+    p = add p 1
+  end
+  for i ulong 32
+    put sh_dat p get ec_exp_prev i
+    p = add p 1
+  end
+  for j ulong 6
+    v = get ec_exp_pub j
+    for b ulong 8
+      put sh_dat p uchar and shr v mul b 8 255
+      p = add p 1
+    end
+  end
+  sh_all p
+  for i ulong 32
+    put dst i get sh_dig i
+  end
+end
+
+fn ec_check_derived_curr_root to int
+  drv = new uchar 32 0
+  ec_derive_exp_curr_root drv
+  for i ulong 32
+    if ne get drv i get ec_exp_curr i
+      ret EC_ERR_STMT
+    end
+  end
+  ret EC_OK
+end
+
+fn ec_run_derive_root to int
+  rc_r = ec_read_ext_tsv 2
+  if ne rc_r EC_OK
+    ret ec_fail rc_r
+  end
+  rc_p = ec_parse_ext_settlement true
+  if ne rc_p EC_OK
+    ret ec_fail rc_p
+  end
+  drv = new uchar 32 0
+  ec_derive_exp_curr_root drv
+  hex = new uchar 64 0
+  for i ulong 32
+    b = ulong get drv i
+    hi = shr b 4
+    lo = and b 15
+    hc = uchar add 48 hi
+    if ge hi 10
+      hc = uchar add 87 hi
+    end
+    lc = uchar add 48 lo
+    if ge lo 10
+      lc = uchar add 87 lo
+    end
+    put hex mul i 2 hc
+    put hex add mul i 2 1 lc
+  end
+  z = write 1 hex 0 64
+  ec_wrt ec_nl
+  ret EC_OK
+end
+
 fn ec_run_prove_ext to int
   rc_r = ec_read_ext_tsv 2
   if ne rc_r EC_OK
@@ -2062,6 +2137,10 @@ fn ec_run_prove_ext to int
   rc_p = ec_parse_ext_settlement false
   if ne rc_p EC_OK
     ret ec_fail rc_p
+  end
+  rc_dr = ec_check_derived_curr_root
+  if ne rc_dr EC_OK
+    ret ec_fail rc_dr
   end
   rc_b = ec_build_ext_trace
   if ne rc_b EC_OK
@@ -2097,6 +2176,10 @@ fn ec_run_verify_ext to int
   rc_p = ec_parse_ext_settlement true
   if ne rc_p EC_OK
     ret ec_fail rc_p
+  end
+  rc_dr = ec_check_derived_curr_root
+  if ne rc_dr EC_OK
+    ret ec_fail rc_dr
   end
   if not ec_copy_path 3
     ret ec_fail EC_ERR_IO
@@ -2173,6 +2256,9 @@ fn main to int
   end
   if and eq argcnt 4 ec_arg_eq 1 ec_c_vext
     ret ec_run_verify_ext
+  end
+  if and eq argcnt 3 ec_arg_eq 1 ec_c_droot
+    ret ec_run_derive_root
   end
   ec_werr ec_m_use
   ret EC_ERR_IO

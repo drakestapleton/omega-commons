@@ -878,6 +878,9 @@ fn sh_run_guard to int
   if gt now_ep exp_ep
     ret sh_fail SH_ERR_EXPIRED
   end
+  if or eq req_p 0 or eq gr_p 0 or gt req_p 31 gt gr_p 31
+    ret sh_fail SH_ERR_PURPOSE
+  end
   if ne and req_p gr_p req_p
     ret sh_fail SH_ERR_PURPOSE
   end
@@ -987,6 +990,9 @@ fn sh_run_issue_grant to int
     ret sh_fail SH_ERR_IO
   end
   gid = get sh_parsed 0
+  if or eq pmask 0 or eq rmask 0 or gt pmask 31 gt rmask 63
+    ret sh_fail SH_ERR_PURPOSE
+  end
 
   sd = new uchar 32 0
   rec = new uchar 256 0
@@ -1310,6 +1316,12 @@ fn sh_run_guard_signed to int
   exp_ep = sh_get_u64_b gb 62
   if gt cur_ep exp_ep
     ret sh_fail SH_ERR_EXPIRED
+  end
+  if or eq req_p 0 or eq gr_p 0 or gt req_p 31 gt gr_p 31
+    ret sh_fail SH_ERR_PURPOSE
+  end
+  if or eq req_r 0 or eq gr_r 0 or gt req_r 63 gt gr_r 63
+    ret sh_fail SH_ERR_PURPOSE
   end
   if ne and req_p gr_p req_p
     ret sh_fail SH_ERR_PURPOSE

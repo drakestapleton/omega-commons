@@ -29,6 +29,9 @@ const FD_CHOICE_MIGRATE ulong 2
 const FD_CHOICE_EXIT_ALL ulong 3
 
 note Dynamic spent-nullifier set (32 bytes per spent nullifier, zero fixed cap)
+const FD_SLOT_SZ ulong 2254
+const FD_STORE_TOTAL ulong 4508
+
 global fd_nulls uchar *
 global fd_null_cnt ulong 1
 global fd_arg uchar 1024
@@ -37,6 +40,10 @@ global fd_path uchar 512
 global fd_path_l ulong 1
 global fd_st_a uchar 2320
 global fd_st_b uchar 2320
+global fd_dual_a uchar 4608
+global fd_dual_b uchar 4608
+global fd_seq_a ulong 1
+global fd_seq_b ulong 1
 global fd_kb uchar 64
 
 text fd_t_magic "OCFD01"
@@ -587,24 +594,110 @@ fn fd_st_get64 slot ulong off ulong to ulong
   ret v
 end
 
-fn fd_st_save idx ulong slot ulong to int
+fn fd_dual_get64 slot ulong base ulong off ulong to ulong
+  v = ulong 0
+  for b ulong 8
+    bt = ulong 0
+    if eq slot 0
+      bt = ulong get fd_dual_a add base add off b
+    else
+      bt = ulong get fd_dual_b add base add off b
+    end
+    v = or v shl bt mul b 8
+  end
+  ret v
+end
+
+fn fd_verify_dual_slot slot ulong base ulong to bool
+  for i ulong 6
+    b = uchar 0
+    if eq slot 0
+      b = get fd_dual_a add base i
+    else
+      b = get fd_dual_b add base i
+    end
+    if ne b get fd_t_stmag i
+      ret false
+    end
+  end
+  shEnsure 2240
+  for i ulong 2222
+    if eq slot 0
+      put sh_dat i get fd_dual_a add base i
+    else
+      put sh_dat i get fd_dual_b add base i
+    end
+  end
+  sh_all 2222
+  for i ulong 32
+    b = uchar 0
+    if eq slot 0
+      b = get fd_dual_a add base add 2222 i
+    else
+      b = get fd_dual_b add base add 2222 i
+    end
+    if ne b get sh_dig i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn fd_st_save_ex idx ulong slot ulong is_init bool to int
   if not fd_copy_path idx
     ret FD_ERR_IO
   end
-  shEnsure 2224
-  for i ulong 2214
+  nseq = ulong 1
+  if not is_init
+    if eq slot 0
+      nseq = add get fd_seq_a 0 1
+    else
+      nseq = add get fd_seq_b 0 1
+    end
+  end
+  if eq slot 0
+    put fd_seq_a 0 nseq
+  else
+    put fd_seq_b 0 nseq
+  end
+  fd_st_put64 slot 2214 nseq
+  shEnsure 2240
+  for i ulong 2222
     if eq slot 0
       put sh_dat i get fd_st_a i
     else
       put sh_dat i get fd_st_b i
     end
   end
-  sh_all 2214
+  sh_all 2222
   for i ulong 32
     if eq slot 0
-      put fd_st_a add 2214 i get sh_dig i
+      put fd_st_a add 2222 i get sh_dig i
     else
-      put fd_st_b add 2214 i get sh_dig i
+      put fd_st_b add 2222 i get sh_dig i
+    end
+  end
+  if is_init
+    for i ulong FD_SLOT_SZ
+      if eq slot 0
+        put fd_dual_a i get fd_st_a i
+        put fd_dual_a add FD_SLOT_SZ i get fd_st_a i
+      else
+        put fd_dual_b i get fd_st_b i
+        put fd_dual_b add FD_SLOT_SZ i get fd_st_b i
+      end
+    end
+  else
+    dst = ulong 0
+    if eq and nseq 1 1
+      dst = FD_SLOT_SZ
+    end
+    for i ulong FD_SLOT_SZ
+      if eq slot 0
+        put fd_dual_a add dst i get fd_st_a i
+      else
+        put fd_dual_b add dst i get fd_st_b i
+      end
     end
   end
   fd = fopen fd_path 0 get fd_path_l 0 577 420
@@ -613,20 +706,31 @@ fn fd_st_save idx ulong slot ulong to int
   end
   nw = long 0
   if eq slot 0
-    nw = write int fd fd_st_a 0 2246
+    nw = write int fd fd_dual_a 0 FD_STORE_TOTAL
   else
-    nw = write int fd fd_st_b 0 2246
+    nw = write int fd fd_dual_b 0 FD_STORE_TOTAL
   end
   z = fclose int fd
-  if ne nw 2246
+  if ne nw long FD_STORE_TOTAL
     ret FD_ERR_IO
   end
   ret FD_OK
 end
 
+fn fd_st_save idx ulong slot ulong to int
+  ret fd_st_save_ex idx slot false
+end
+
 fn fd_st_load idx ulong slot ulong to int
   if not fd_copy_path idx
     ret FD_ERR_IO
+  end
+  for i ulong FD_STORE_TOTAL
+    if eq slot 0
+      put fd_dual_a i 0
+    else
+      put fd_dual_b i 0
+    end
   end
   fd = fopen fd_path 0 get fd_path_l 0 0 0
   if lt fd 0
@@ -634,44 +738,45 @@ fn fd_st_load idx ulong slot ulong to int
   end
   nr = long 0
   if eq slot 0
-    nr = read int fd fd_st_a 0 2246
+    nr = read int fd fd_dual_a 0 FD_STORE_TOTAL
   else
-    nr = read int fd fd_st_b 0 2246
+    nr = read int fd fd_dual_b 0 FD_STORE_TOTAL
   end
   z = fclose int fd
-  if ne nr 2246
-    ret FD_ERR_IO
+  if lt nr long FD_SLOT_SZ
+    ret FD_ERR_FLOOR
   end
-  for i ulong 6
-    b = uchar 0
-    if eq slot 0
-      b = get fd_st_a i
-    else
-      b = get fd_st_b i
+  ok0 = fd_verify_dual_slot slot 0
+  ok1 = false
+  if ge nr long FD_STORE_TOTAL
+    ok1 = fd_verify_dual_slot slot FD_SLOT_SZ
+  end
+  if and not ok0 not ok1
+    ret FD_ERR_FLOOR
+  end
+  pick = ulong 0
+  if and ok0 ok1
+    s0 = fd_dual_get64 slot 0 2214
+    s1 = fd_dual_get64 slot FD_SLOT_SZ 2214
+    if ge s1 s0
+      pick = FD_SLOT_SZ
     end
-    if ne b get fd_t_stmag i
-      ret FD_ERR_FLOOR
+  else
+    if ok1
+      pick = FD_SLOT_SZ
     end
   end
-  shEnsure 2224
-  for i ulong 2214
+  for i ulong FD_SLOT_SZ
     if eq slot 0
-      put sh_dat i get fd_st_a i
+      put fd_st_a i get fd_dual_a add pick i
     else
-      put sh_dat i get fd_st_b i
+      put fd_st_b i get fd_dual_b add pick i
     end
   end
-  sh_all 2214
-  for i ulong 32
-    b = uchar 0
-    if eq slot 0
-      b = get fd_st_a add 2214 i
-    else
-      b = get fd_st_b add 2214 i
-    end
-    if ne b get sh_dig i
-      ret FD_ERR_FLOOR
-    end
+  if eq slot 0
+    put fd_seq_a 0 fd_st_get64 0 2214
+  else
+    put fd_seq_b 0 fd_st_get64 1 2214
   end
   ret FD_OK
 end
@@ -767,7 +872,7 @@ fn fd_run_found to int
   fd_st_put64 0 110 fee
   fd_st_put64 0 118 0
   fd_st_put64 0 158 0
-  if ne fd_st_save 2 0 FD_OK
+  if ne fd_st_save_ex 2 0 true FD_OK
     ret fd_fail FD_ERR_IO
   end
   fd_wrt fd_m_opok
@@ -791,7 +896,7 @@ fn fd_run_fork to int
   fork_c = new uchar 32 0
   for i ulong 32
     put par_c i get fd_st_a add 6 i
-    put ch_sha i get fd_st_a add 2214 i
+    put ch_sha i get fd_st_a add 2222 i
     put coal_pk i get fd_kb add 32 i
   end
   fd_derive_fork_chain par_c ch_sha coal_pk nonce fork_c
@@ -815,7 +920,7 @@ fn fd_run_fork to int
   for i ulong mul ncnt 32 bound 2048
     put fd_st_b add 166 i get fd_st_a add 166 i
   end
-  if ne fd_st_save 3 1 FD_OK
+  if ne fd_st_save_ex 3 1 true FD_OK
     ret fd_fail FD_ERR_IO
   end
   fd_wrt fd_m_opok

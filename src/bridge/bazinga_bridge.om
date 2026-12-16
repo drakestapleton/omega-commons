@@ -41,16 +41,15 @@ text bz_m_ocsp "OCSPEC"
 text bz_m_ocec "OCEC01"
 text bz_m_ohcs "OHCS01"
 text bz_m_ohcn "OHCN01"
-text bz_m_omvt "OMVT01"
-text bz_m_ommb "OMMB01"
 text bz_m_omev "OMEV02"
 text bz_m_omrc "OMRC01"
 text bz_m_om3c "OM3C01"
-
 text bz_m_ocsh "OCSH01"
 text bz_m_ompp "OMPP01"
 text bz_m_omss "OMSS01"
 text bz_m_ocid "OCID01"
+text bz_m_omvt "OMVT01"
+text bz_m_ommb "OMMB01"
 text bz_dom_fin "OCOI01-FINAL-V1"
 
 fn bz_eq6 a view uchar 6 b view uchar * to bool
@@ -67,7 +66,7 @@ end
 
 note Default-deny OMZA01 public replication firewall:
 note Hard-blocks OCSH01 private shadows, OMPP01 private inference activations, OMSS01 secret shares,
-note raw OCID01 secrets, and any unlisted magic with rc=78 (OI_ERR_PRIVATE_LEAK_BLOCKED).
+note OMVT01 encrypted vaults, OMMB01 atomic budget holds, raw OCID01 secrets, and any unlisted magic with rc=78.
 fn bz_firewall_check_magic m6 view uchar 6 is_private_flag ulong to int
   if ne is_private_flag 0
     ret OI_ERR_PRIVATE_LEAK_BLOCKED
@@ -84,6 +83,12 @@ fn bz_firewall_check_magic m6 view uchar 6 is_private_flag ulong to int
   if bz_eq6 m6 bz_m_ocid
     ret OI_ERR_PRIVATE_LEAK_BLOCKED
   end
+  if bz_eq6 m6 bz_m_omvt
+    ret OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
+  if bz_eq6 m6 bz_m_ommb
+    ret OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
   if bz_eq6 m6 bz_m_ocfd
     ret OI_OK
   end
@@ -97,12 +102,6 @@ fn bz_firewall_check_magic m6 view uchar 6 is_private_flag ulong to int
     ret OI_OK
   end
   if bz_eq6 m6 bz_m_ohcn
-    ret OI_OK
-  end
-  if bz_eq6 m6 bz_m_omvt
-    ret OI_OK
-  end
-  if bz_eq6 m6 bz_m_ommb
     ret OI_OK
   end
   if bz_eq6 m6 bz_m_omev

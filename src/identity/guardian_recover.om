@@ -249,6 +249,9 @@ fn id_shamir_recover cnt ulong caller_role ulong epoch ulong identity_id ulong t
   if eq caller_role ID_ROLE_COMMONWEALTH
     ret ID_ERR_COMMONWEALTH_OVERRIDE
   end
+  if and ne caller_role ID_ROLE_INDIVIDUAL ne caller_role ID_ROLE_GUARDIAN
+    ret ID_ERR_BAD_SIG
+  end
   if eq get id_sh_cfg 3 0
     ret ID_ERR_BELOW_THRESHOLD
   end

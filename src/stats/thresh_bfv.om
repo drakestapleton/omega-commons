@@ -472,10 +472,10 @@ end
 note ==== OS /dev/urandom Seeded DRBG & Parameter Floor Guards ====
 
 fn fs_check_params ring_n ulong log2_q ulong to int
-  if lt ring_n FS_N
+  if and ne ring_n 4096 and ne ring_n 8192 and ne ring_n 16384 ne ring_n 32768
     ret FS_ERR_WEAK_PARAM
   end
-  if gt log2_q 109
+  if or lt log2_q 54 gt log2_q 109
     ret FS_ERR_WEAK_PARAM
   end
   ret FS_OK

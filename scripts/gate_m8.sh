@@ -117,12 +117,16 @@ expect_rc 78 "M8-FD-6 duplicate claim spend refused on child after restart" "$fd
 "$fd_bin" sync-nullifiers "$tmp/child_cw.ocfd" "$tmp/parent_cw.ocfd" >/dev/null
 expect_rc 78 "M8-FD-7 cross-fork pre-fork claim double-spend refused on parent" "$fd_bin" spend-claim "$tmp/parent_cw.ocfd" "$tmp/alice_v2.key" "$tmp/parent_cw.ocfd" 42
 
-echo "=== M8-4: External Chained Settlement Proofs (Epoch 1 -> Epoch 2) ==="
+echo "=== M8-4: External Chained Settlement Proofs (Epoch 1 -> Epoch 2, Derived Roots) ==="
 CH="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 R0="0000000000000000000000000000000000000000000000000000000000000001"
-R1="1111111111111111111111111111111111111111111111111111111111111112"
-R2="2222222222222222222222222222222222222222222222222222222222222223"
+RDUMMY="0000000000000000000000000000000000000000000000000000000000000000"
 RBAD="9999999999999999999999999999999999999999999999999999999999999999"
+
+printf '%s\t%s\t%s\t1\t12000\t4000\t5\t1199\t3\n' "$CH" "$R0" "$RDUMMY" > "$tmp/e1_hdr.tsv"
+R1=$("$ec_bin" derive-root "$tmp/e1_hdr.tsv")
+printf '%s\t%s\t%s\t2\t8000\t2000\t3\t1499\t2\n' "$CH" "$R1" "$RDUMMY" > "$tmp/e2_hdr.tsv"
+R2=$("$ec_bin" derive-root "$tmp/e2_hdr.tsv")
 
 cat > "$tmp/epoch1.tsv" <<EOF
 $CH	$R0	$R1	1	12000	4000	5	1199	3
@@ -171,27 +175,29 @@ echo "=== M8-5: Durable Ed25519-Signed Privacy-Budget Ledger Across Restarts & F
 timeout -k 10 120 "$pb_bin" run-query "$tmp/parent_stats.ocfs" "$tmp/stats_cust.key" 63 1200 400 120000 50000000
 
 cp "$tmp/parent_stats.ocfs" "$tmp/tampered_stats.ocfs"
-printf '\000' | dd of="$tmp/tampered_stats.ocfs" bs=1 seek=78 count=1 conv=notrunc 2>/dev/null
+printf '\377' | dd of="$tmp/tampered_stats.ocfs" bs=1 seek=78 count=1 conv=notrunc 2>/dev/null
+printf '\377' | dd of="$tmp/tampered_stats.ocfs" bs=1 seek=508 count=1 conv=notrunc 2>/dev/null
 expect_rc 73 "M8-PB-1 tampered persistent ledger signature refused" "$pb_bin" run-query "$tmp/tampered_stats.ocfs" "$tmp/stats_cust.key" 2016 1500 250 1000 2000
 expect_rc 74 "M8-PB-2 overlap differencing refused across restart" "$pb_bin" run-query "$tmp/parent_stats.ocfs" "$tmp/stats_cust.key" 62 1100 250 1000 2000
 
-"$pb_bin" fork-ledger "$tmp/parent_stats.ocfs" "$tmp/child_stats.ocfs" "$tmp/stats_cust.key" 202
+"$pb_bin" fork-ledger "$tmp/parent_stats.ocfs" "$tmp/child_stats.ocfs" "$tmp/stats_cust.key" 202 400
 expect_rc 74 "M8-PB-3 overlap differencing still refused on forked child ledger" "$pb_bin" run-query "$tmp/child_stats.ocfs" "$tmp/stats_cust.key" 62 1100 250 1000 2000
 timeout -k 10 120 "$pb_bin" run-query "$tmp/child_stats.ocfs" "$tmp/stats_cust.key" 2016 1800 400 200000 60000000
 expect_rc 79 "M8-PB-4 budget exhaustion enforced across parent+child fork (800+300>1000)" "$pb_bin" run-query "$tmp/child_stats.ocfs" "$tmp/stats_cust.key" 2016 1800 300 1000 2000
 
-echo "=== M8-6: Real OMPL01/OMPP01/OM3C01 Fixtures, Duplicate-Credit Refusal & Bazinga Firewall ==="
+echo "=== M8-6: Real OMPL01/OMPP01/OM3C01 Fixtures, Authoritative Consent & Duplicate-Credit Refusal ==="
 "$oi_bin" emit-ompl01 "$tmp/pool_root.key" "$tmp/worker_1.key" "$tmp/revoked_worker.key" "$tmp/pool_w1.ompl01" >/dev/null
 "$oi_bin" emit-ompl01 "$tmp/pool_root.key" "$tmp/worker_2.key" none "$tmp/pool_w2.ompl01" >/dev/null
-"$oi_bin" emit-ompp01 "$tmp/worker1.om3c01" 55501 0 0 8 "$tmp/stage0.ompp01" >/dev/null
+"$oi_bin" verify-tile tests/fixtures/tile_cert_apple.om3c01 >/dev/null
+"$oi_bin" bind-ompp01 tests/fixtures/tile_cert_apple.om3c01 55501 0 0 8 "$tmp/stage0.ompp01" >/dev/null
 
-"$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/stage0.ompp01" "$tmp/worker1.om3c01" "$tmp/grant1.ocsh" "$tmp/worker_1.key" 250
-expect_rc 79 "M8-OI-1 duplicate credit refused across contributor handoff (worker_2)" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w2.ompl01" "$tmp/stage0.ompp01" "$tmp/worker1.om3c01" "$tmp/grant1.ocsh" "$tmp/worker_2.key" 250
-expect_rc 72 "M8-OI-2 revoked pool worker refused" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/stage0.ompp01" "$tmp/worker1.om3c01" "$tmp/grant1.ocsh" "$tmp/revoked_worker.key" 250
+"$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/stage0.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/grant1.ocsh" none none 5 "$tmp/worker_1.key" 250
+expect_rc 79 "M8-OI-1 duplicate credit refused across contributor handoff (worker_2)" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w2.ompl01" "$tmp/stage0.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/grant1.ocsh" none none 5 "$tmp/worker_2.key" 250
+expect_rc 72 "M8-OI-2 revoked pool worker refused" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/stage0.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/grant1.ocsh" none none 5 "$tmp/revoked_worker.key" 250
 
 cp "$tmp/stage0.ompp01" "$tmp/stage0_tamper.ompp01"
 printf '\377' | dd of="$tmp/stage0_tamper.ompp01" bs=1 seek=110 count=1 conv=notrunc 2>/dev/null
-expect_rc 74 "M8-OI-3 tampered OMPP01 activation digest refused" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/stage0_tamper.ompp01" "$tmp/worker1.om3c01" "$tmp/grant1.ocsh" "$tmp/worker_1.key" 250
+expect_rc 74 "M8-OI-3 tampered OMPP01 activation digest refused" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/stage0_tamper.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/grant1.ocsh" none none 5 "$tmp/worker_1.key" 250
 
 echo "=== M8-7: Payload-Level Bazinga Privacy Firewall & Live zinga Verification ==="
 expect_rc 78 "M8-BZ-1 OCSH01 signed grant blocked from Bazinga replication" "$oi_bin" filter-bazinga "$tmp/grant1.ocsh" "$tmp/blocked1.bin"
@@ -227,8 +233,16 @@ else
   echo "BAZINGA_LIVE_ZINGA NOT_RUN (zinga binary not installed on $arch host)"
 fi
 
-echo "=== M8-8: Sovereign Identity & Guardian Recovery Check + Final Validator Check ==="
-"$sv_bin" selftest
+echo "=== M8-8: Persistent Sovereign Identity Lifecycle + Final Validator Check ==="
+"$sv_bin" init-id "$tmp/m8_alice.ocid" 4201 >/dev/null
+"$sv_bin" enroll-dev "$tmp/m8_alice.ocid" 0 >/dev/null
+"$sv_bin" auth-dev "$tmp/m8_alice.ocid" 0 1001 >/dev/null
+"$sv_bin" revoke-dev "$tmp/m8_alice.ocid" 0 >/dev/null
+expect_rc 74 "M8-SV-1 revoked persistent device refused" "$sv_bin" auth-dev "$tmp/m8_alice.ocid" 0 1002
+"$sv_bin" guardian-split "$tmp/m8_alice.ocid" "$tmp/m8_sh.ocid" 3 5 >/dev/null
+"$sv_bin" guardian-recover "$tmp/m8_alice.ocid" "$tmp/m8_sh.ocid" 2 0 2 4 >/dev/null
+"$sv_bin" register-seat "$tmp/m8_alice.ocid" 1 >/dev/null
+expect_rc 78 "M8-SV-2 duplicate persistent dividend seat refused" "$sv_bin" register-seat "$tmp/m8_alice.ocid" 1
 "$mc_bin" status
 
-echo "M8 GATE PASS arch=$arch all_8_omev2_replayed=8 operational_neg_controls=21"
+echo "M8 GATE PASS arch=$arch all_8_omev2_replayed=8 operational_neg_controls=23"
