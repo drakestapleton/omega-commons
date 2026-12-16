@@ -29,6 +29,7 @@ fi
 
 case "$unit" in
   spec_gate) src_list="src/vendor/sha256_dyn.om src/spec/spec_gate.om" ;;
+  shadow_engine) src_list="src/vendor/sha256_dyn.om src/vendor/sha512.om src/vendor/ed25519.om src/vendor/ed_sign.om src/crypto/csprng_sys.om src/shadow/shadow_engine.om" ;;
   *) echo "Unknown unit $unit" >&2; exit 64 ;;
 esac
 

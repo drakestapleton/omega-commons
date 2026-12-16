@@ -6,24 +6,23 @@
 
 Open Intelligence connects computers into private, no-account-server compute pools. **Omega Commons** is the constitutional counterpart to that pool: a Pure Seeded Omega (`.om`) and Evidentia (`OMEV02`) system designed so individuals hold their own digital shadow, communities set local rules within an auditable floor, early builders get repaid up to a hard cap without turning into permanent landlords, and every participant retains a cryptographically enforceable exit.
 
-> **Status & Scope (Milestone 0 landed; Milestones 1 through 7 in progress):** Only **Milestone 0 (`M0`: Constitutional Specification & Traceability Gate, `OCSPEC01-RIGHTS-V1`)** is verified today. All downstream milestones (`M1` Digital Shadow custody, `M2` sovereignty-preserving federalism and forking, `M3` settlement-specific arithmetic proofs, `M4` privacy-preserving federated statistics, `M5` sovereign identity and guardian recovery, `M6` Open Intelligence constitutional bridge, and `M7` unified release) are `PLANNED` (`NOT_RUN`) and not yet implemented. All qualification uses synthetic identities, synthetic personal data, and nonredeemable accounting units (`OCU_SYNTH`).
+> **Status & Scope (Milestones 0 and 1 landed; Milestones 2 through 7 in progress):** **Milestone 0 (`M0`: `OCSPEC01-RIGHTS-V1`)** and **Milestone 1 (`M1`: `OCSH01-SHADOW-V1` digital shadow custody, relational consent lifecycle, derived-data lineage zeroization, and `wtu-guard` binary gate)** are verified across Apple Silicon (`a64macos`) and DGX Spark Linux (`a64linux`). Milestones `M2` through `M7` remain `PLANNED` (`NOT_RUN`). All qualification uses synthetic identities, synthetic personal data, and nonredeemable accounting units (`OCU_SYNTH`).
 
-## Reproduce Milestone 0
+## Reproduce Milestones 0 and 1
 
 Requires the pinned Pure Seeded Omega compiler (`omc.lock`), `omega-inspector`, `evidentia_store`, `evidentia_kernel_v2`, and GNU `timeout`:
 
 ```sh
 sh scripts/gate_m0.sh native
+sh scripts/gate_m1.sh native
 ```
 
-This builds `src/spec/spec_gate.om` (`OCSPEC01-RIGHTS-V1`), runs `omega-inspector scan --strict --json`, verifies all 18 rows of [specs/CONSTITUTIONAL_SPEC.tsv](specs/CONSTITUTIONAL_SPEC.tsv) against [specs/MAGIC_REGISTRY_SNAPSHOT.tsv](specs/MAGIC_REGISTRY_SNAPSHOT.tsv), emits and verifies a 128-byte `OCSPEC` manifest capsule, replays [proofs/m0_traceability.omev2](proofs/m0_traceability.omev2) with `evidentia_kernel_v2 --no-axioms --require-root`, and exercises 9 mandatory fail-closed negative controls (missing limitations, missing negative control, duplicate clause ID, unregistered magic, colliding `OMZK01` magic, tampered `OCSPEC` manifest, broken `OMEV02` theorem, tampered `OMEV02` bytes, and mismatched compiler pin).
-
-## Milestone Progress (`Effect: 12% (1 of 8)`)
+## Milestone Progress (`Effect: 25% (2 of 8)`)
 
 | Milestone | Wire Contract | Status | Verified Artifact |
 | :--- | :--- | :--- | :--- |
 | **M0: Constitutional Spec & Traceability Gate** | `OCSPEC` (`OCSPEC01-RIGHTS-V1`) | `VERIFIED` (`a64macos` & `a64linux`) | [docs/evidence/m0/RECEIPT.md](docs/evidence/m0/RECEIPT.md) |
-| **M1: Digital Shadow Custody & Relational Lifecycle** | `OCSH01` (`OCSH01-SHADOW-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
+| **M1: Digital Shadow Custody & Relational Lifecycle** | `OCSH01` (`OCSH01-SHADOW-V1`) | `VERIFIED` (`a64macos` & `a64linux`) | [docs/evidence/m1/RECEIPT.md](docs/evidence/m1/RECEIPT.md) |
 | **M2: Sovereignty-Preserving Federalism & Forking** | `OCFD01` (`OCFD01-FEDERAL-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
 | **M3: Settlement Proof AIR, Capped Returns & Flat Dividends** | `OCEC01` (`OCEC01-SETTLE-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
 | **M4: Privacy-Preserving Federated Statistics** | `OCFS01` (`OCFS01-FEDSTAT-V1`) | `PLANNED` (`NOT_RUN`) | Pending |
