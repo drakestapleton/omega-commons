@@ -22,11 +22,23 @@ global pb_hist_len ulong 1
 global pb_eps_spent ulong 1
 global pb_arg uchar 256
 global pb_num uchar 32
+global pb_path uchar 512
+global pb_path_l ulong 1
+global pb_ld_buf uchar 512
+global pb_kb uchar 64
 
 text pb_cmd_self "selftest"
 text pb_cmd_params "check-params"
 text pb_cmd_query "check-query"
-text pb_msg_use "usage: privacy_budget <selftest|check-params N log2_q|check-query mask pop eps prev_mask spent>\n"
+text pb_cmd_init "init-ledger"
+text pb_cmd_runq "run-query"
+text pb_cmd_fork "fork-ledger"
+text pb_ld_magic "OCFSLD"
+text pb_ld_dom "OCFS01-LEDGER-V1"
+text pb_msg_use "usage: privacy_budget <selftest|check-params|check-query|init-ledger|run-query|fork-ledger>\n"
+text pb_msg_ldok "OCFS01 PERSISTENT LEDGER PASS eps_spent_milli="
+text pb_msg_ldq2 " radix1024_sum0="
+text pb_msg_ldq3 " sum1="
 text pb_msg_pass1 "OCFS01 SELFTEST PASS ring_degree=4096 log2_q=108 custodians=3 positives=3 neg_controls=10 ntt_parity=0 radix1024_sum="
 text pb_msg_pass2 " sum2="
 text pb_msg_pass3 " noise_delta="
@@ -338,6 +350,260 @@ fn pb_run_selftest to int
   ret FS_OK
 end
 
+fn pb_copy_path idx ulong to bool
+  rn = argread idx pb_path 0 500
+  if le rn 0
+    ret false
+  end
+  put pb_path_l 0 ulong rn
+  ret true
+end
+
+fn pb_ld_put64 off ulong v ulong to void
+  for b ulong 8
+    put pb_ld_buf add off b uchar and shr v mul b 8 255
+  end
+end
+
+fn pb_ld_get64 off ulong to ulong
+  v = ulong 0
+  for b ulong 8
+    v = or v shl ulong get pb_ld_buf add off b mul b 8
+  end
+  ret v
+end
+
+fn pb_read_key idx ulong to int
+  if not pb_copy_path idx
+    ret FS_ERR_IO
+  end
+  fd = fopen pb_path 0 get pb_path_l 0 0 0
+  if lt fd 0
+    ret FS_ERR_IO
+  end
+  nr = read int fd pb_kb 0 64
+  z = fclose int fd
+  if ne nr 64
+    ret FS_ERR_IO
+  end
+  ret FS_OK
+end
+
+fn pb_sign_and_save_ledger idx ulong to int
+  if not pb_copy_path idx
+    ret FS_ERR_IO
+  end
+  sd = new uchar 32 0
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  for i ulong 32
+    put sd i get pb_kb i
+  end
+  dl = len pb_ld_dom
+  for i ulong dl bound 32
+    put msg i get pb_ld_dom i
+  end
+  for i ulong 350
+    put msg add dl i get pb_ld_buf i
+  end
+  ues_sign sd msg add dl 350 sig
+  for i ulong 32
+    put sd i 0
+  end
+  cpufence
+  for i ulong 64
+    put pb_ld_buf add 350 i get sig i
+  end
+  fd = fopen pb_path 0 get pb_path_l 0 577 420
+  if lt fd 0
+    ret FS_ERR_IO
+  end
+  nw = write int fd pb_ld_buf 0 414
+  z = fclose int fd
+  if ne nw 414
+    ret FS_ERR_IO
+  end
+  ret FS_OK
+end
+
+fn pb_load_and_verify_ledger idx ulong to int
+  if not pb_copy_path idx
+    ret FS_ERR_IO
+  end
+  fd = fopen pb_path 0 get pb_path_l 0 0 0
+  if lt fd 0
+    ret FS_ERR_IO
+  end
+  nr = read int fd pb_ld_buf 0 414
+  z = fclose int fd
+  if ne nr 414
+    ret FS_ERR_CUSTODIAN_SIG
+  end
+  for i ulong 6
+    if ne get pb_ld_buf i get pb_ld_magic i
+      ret FS_ERR_CUSTODIAN_SIG
+    end
+  end
+  pk = new uchar 32 0
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  for i ulong 32
+    put pk i get pb_ld_buf add 38 i
+    if ne get pk i get pb_kb add 32 i
+      ret FS_ERR_CUSTODIAN_SIG
+    end
+  end
+  for i ulong 64
+    put sig i get pb_ld_buf add 350 i
+  end
+  dl = len pb_ld_dom
+  for i ulong dl bound 32
+    put msg i get pb_ld_dom i
+  end
+  for i ulong 350
+    put msg add dl i get pb_ld_buf i
+  end
+  if ne edverify pk msg add dl 350 sig 0 1
+    ret FS_ERR_CUSTODIAN_SIG
+  end
+  pb_reset_epoch
+  put pb_eps_spent 0 pb_ld_get64 78
+  hl = pb_ld_get64 86
+  if gt hl PB_MAX_HIST
+    ret FS_ERR_CUSTODIAN_SIG
+  end
+  put pb_hist_len 0 hl
+  for i ulong hl bound 32
+    put pb_hist_masks i pb_ld_get64 add 94 mul i 8
+  end
+  ret FS_OK
+end
+
+fn pb_run_init_ledger to int
+  if ne argcnt 5
+    ret pb_fail FS_ERR_IO
+  end
+  if ne pb_read_key 3 FS_OK
+    ret pb_fail FS_ERR_IO
+  end
+  cid = pb_parse_u64 4
+  for i ulong 414
+    put pb_ld_buf i 0
+  end
+  for i ulong 6
+    put pb_ld_buf i get pb_ld_magic i
+  end
+  pb_ld_put64 6 cid
+  for i ulong 32
+    put pb_ld_buf add 38 i get pb_kb add 32 i
+  end
+  pb_ld_put64 70 1
+  pb_ld_put64 78 0
+  pb_ld_put64 86 0
+  if ne pb_sign_and_save_ledger 2 FS_OK
+    ret pb_fail FS_ERR_IO
+  end
+  pb_wrt pb_msg_ldok
+  pb_u64 0
+  pb_wrt pb_nl
+  ret FS_OK
+end
+
+note Durable Ed25519-authenticated federated stats query with live 3-custodian threshold BFV
+fn pb_run_persisted_query to int
+  if ne argcnt 9
+    ret pb_fail FS_ERR_IO
+  end
+  if ne pb_read_key 3 FS_OK
+    ret pb_fail FS_ERR_IO
+  end
+  rc_l = pb_load_and_verify_ledger 2
+  if ne rc_l FS_OK
+    ret pb_fail rc_l
+  end
+  mask = pb_parse_u64 4
+  pop = pb_parse_u64 5
+  eps = pb_parse_u64 6
+  v0 = pb_parse_u64 7
+  v1 = pb_parse_u64 8
+  rc_a = pb_admit_query mask pop eps
+  if ne rc_a FS_OK
+    ret pb_fail rc_a
+  end
+  rc_kg = fs_threshold_keygen false
+  if ne rc_kg FS_OK
+    ret pb_fail rc_kg
+  end
+  fs_agg_reset
+  kcnt = pb_popcount64 mask
+  for c ulong kcnt bound 62
+    rc_e = pb_encrypt_and_add_comm v0 v1
+    if ne rc_e FS_OK
+      ret pb_fail rc_e
+    end
+  end
+  for c ulong FS_M
+    rc_n = fs_add_custodian_noise c 2 false
+    if ne rc_n FS_OK
+      ret pb_fail rc_n
+    end
+  end
+  fs_finalize_agg_hash
+  for c ulong FS_M
+    rc_p = fs_partial_decrypt c false
+    if ne rc_p FS_OK
+      ret pb_fail rc_p
+    end
+  end
+  rc_d = fs_combine_threshold_decrypt 7
+  if ne rc_d FS_OK
+    ret pb_fail rc_d
+  end
+  if ne fs_decode_counters 2 FS_OK
+    ret pb_fail FS_ERR_DECODE
+  end
+  pb_ld_put64 78 get pb_eps_spent 0
+  hl = get pb_hist_len 0
+  pb_ld_put64 86 hl
+  for i ulong hl bound 32
+    pb_ld_put64 add 94 mul i 8 get pb_hist_masks i
+  end
+  if ne pb_sign_and_save_ledger 2 FS_OK
+    ret pb_fail FS_ERR_IO
+  end
+  pb_wrt pb_msg_ldok
+  pb_u64 get pb_eps_spent 0
+  pb_wrt pb_msg_ldq2
+  pb_u64 get fs_ctr_out 0
+  pb_wrt pb_msg_ldq3
+  pb_u64 get fs_ctr_out 1
+  pb_wrt pb_nl
+  ret FS_OK
+end
+
+note Fork persistent privacy ledger to a child Commonwealth preserving spent budget & overlap history!
+fn pb_run_fork_ledger to int
+  if ne argcnt 6
+    ret pb_fail FS_ERR_IO
+  end
+  if ne pb_read_key 4 FS_OK
+    ret pb_fail FS_ERR_IO
+  end
+  rc_l = pb_load_and_verify_ledger 2
+  if ne rc_l FS_OK
+    ret pb_fail rc_l
+  end
+  new_cid = pb_parse_u64 5
+  pb_ld_put64 6 new_cid
+  if ne pb_sign_and_save_ledger 3 FS_OK
+    ret pb_fail FS_ERR_IO
+  end
+  pb_wrt pb_msg_ldok
+  pb_u64 get pb_eps_spent 0
+  pb_wrt pb_nl
+  ret FS_OK
+end
+
 fn main to int
   ac = argcnt
   if lt ac 2
@@ -383,6 +649,15 @@ fn main to int
     end
     pb_wrt pb_msg_ok
     ret FS_OK
+  end
+  if pb_arg_eq 1 pb_cmd_init
+    ret pb_run_init_ledger
+  end
+  if pb_arg_eq 1 pb_cmd_runq
+    ret pb_run_persisted_query
+  end
+  if pb_arg_eq 1 pb_cmd_fork
+    ret pb_run_fork_ledger
   end
   pb_werr pb_msg_use
   ret FS_ERR_IO

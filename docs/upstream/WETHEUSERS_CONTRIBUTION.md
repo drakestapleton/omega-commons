@@ -31,8 +31,9 @@ We the Users specifies three distinct licenses across its published materials; O
 
 ## Explicit Pre-Production & Scope Boundaries
 
+- **Evidence-tier honesty:** Capabilities are strictly separated into `MODEL_PROVED` (narrow `OMEV02 --no-axioms` algebraic/state-machine model theorems), `IMPLEMENTED` (Pure Seeded OM-2 `omega-inspector --strict CLEAN`), `HOST_VERIFIED` (`a64macos` + `a64linux`), `INTEGRATION_VERIFIED` (`M8` multi-process persistent lifecycle + real `OMPL01`/`OMPP01`/`zinga` fixtures), and **`EXTERNALLY_AUDITED=NO` (`NOT_RUN`)**. See [LIMITATIONS_AND_TRUST.md](../../specs/LIMITATIONS_AND_TRUST.md).
 - **Synthetic qualification only:** All identities, personal data, Community counts, and `OCU_SYNTH` accounting units are synthetic and nonredeemable.
-- **Independent review required:** Cryptography (`OCEC01`, `OCFS01`, variable-time `ed25519.om`), privacy accounting, and economic/legal structures require independent external audit before handling real sensitive human data or redeemable value.
+- **Independent review required:** Cryptography (`OCEC01` STARK soundness & witness hiding, `OCFS01` threshold BFV & differential privacy, variable-time `ed25519.om`), and economic/legal structures require independent external audit before handling real sensitive human data or redeemable value.
 - **No unsolicited upstream PR:** This contribution package is staged cleanly in-repo so Drake can review and share or open a focused PR to `wetheusers-ai/wetheusers` when ready.
 
 ## Agent Attribution & Provenance

@@ -24,6 +24,7 @@ sh scripts/gate_m4.sh "$arch"
 sh scripts/gate_m5.sh "$arch"
 sh scripts/gate_m6.sh "$arch"
 sh scripts/gate_m7.sh "$arch"
+sh scripts/gate_m8.sh "$arch"
 
 if [ -f docs/evidence/SHA256SUMS.txt ]; then
   shasum -a 256 -c docs/evidence/SHA256SUMS.txt >/dev/null
@@ -31,5 +32,5 @@ if [ -f docs/evidence/SHA256SUMS.txt ]; then
 fi
 
 echo "============================================================"
-echo "OMEGA COMMONS ALL-GATES PASS arch=$arch milestones=8/8"
+echo "OMEGA COMMONS ALL-GATES PASS arch=$arch milestones=9/9"
 echo "============================================================"

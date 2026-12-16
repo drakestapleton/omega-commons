@@ -119,6 +119,16 @@ global ec_arg uchar 1024
 global ec_path uchar 1024
 global ec_path_l ulong 1
 global ec_dig uchar 32
+global ec_ext_buf uchar 16384
+global ec_ext_n ulong 1
+global ec_ext_cs ulong 10
+global ec_ext_ce ulong 10
+global ec_ext_rows ulong 200
+global ec_ext_rcnt ulong 1
+global ec_exp_chain uchar 32
+global ec_exp_prev uchar 32
+global ec_exp_curr uchar 32
+global ec_exp_pub ulong 8
 
 text ec_t_magic "OCEC01"
 text ec_t_dom "OMEGA-COMMONS-STARK-SETTLE-V1"
@@ -132,8 +142,10 @@ text ec_t_lnd "OCEC_NODE_V1"
 text ec_c_self "selftest"
 text ec_c_prove "prove"
 text ec_c_verify "verify"
+text ec_c_pext "prove-ext"
+text ec_c_vext "verify-ext"
 
-text ec_m_use "usage: settle_stark selftest | prove <out_proof> | verify <in_proof>\n"
+text ec_m_use "usage: settle_stark selftest | prove <out> | verify <in> | prove-ext <settle.tsv> <out> | verify-ext <stmt.tsv> <in>\n"
 text ec_m_self "OCEC01 SELFTEST PASS air_cols=39 constr=51 base_field_bits=64 challenge_field=F_{p^2} extension_degree=2 blowup=8 queries=67 pow_bits=20 proven_johnson_bits=120.5 conjectured_soundness_bits=128.0 zk_blinded=true blind_rand=96 proof_verified=PASS neg_controls=10/10\n"
 text ec_m_prv "OCEC01 PROVE PASS queries=67 pow_bits=20 proven_johnson_bits=120.5 conjectured_soundness_bits=128.0 zk_blinded=true bytes="
 text ec_m_ver "OCEC01 VERIFY PASS queries=67 pow_bits=20 proven_johnson_bits=120.5 conjectured_soundness_bits=128.0 zk_blinded=true proof_verified=PASS\n"
@@ -1779,6 +1791,363 @@ fn ec_run_verify_file to int
   ret EC_OK
 end
 
+fn ec_hex_nib ch ulong to long
+  if and ge ch 48 le ch 57
+    ret long sub ch 48
+  end
+  if and ge ch 97 le ch 102
+    ret long add 10 sub ch 97
+  end
+  if and ge ch 65 le ch 70
+    ret long add 10 sub ch 65
+  end
+  ret -1
+end
+
+fn ec_parse_hex32_col col ulong dst edit uchar 32 to bool
+  s = get ec_ext_cs col
+  e = get ec_ext_ce col
+  if ne sub e s 64
+    ret false
+  end
+  for i ulong 32
+    hi = ec_hex_nib ulong get ec_ext_buf add s mul i 2
+    lo = ec_hex_nib ulong get ec_ext_buf add add s mul i 2 1
+    if or lt hi 0 lt lo 0
+      ret false
+    end
+    put dst i uchar or shl ulong hi 4 ulong lo
+  end
+  ret true
+end
+
+fn ec_parse_u64_col col ulong to ulong
+  s = get ec_ext_cs col
+  e = get ec_ext_ce col
+  v = ulong 0
+  for p ulong sub e s bound 32
+    ch = ulong get ec_ext_buf add s p
+    if and ge ch 48 le ch 57
+      v = add mul v 10 sub ch 48
+    end
+  end
+  ret v
+end
+
+fn ec_split_ext_line ls ulong lend ulong want_cols ulong to bool
+  col = ulong 0
+  cs = ls
+  for p ulong sub lend ls bound 2048
+    pos = add ls p
+    if eq get ec_ext_buf pos 9
+      if ge col 10
+        ret false
+      end
+      put ec_ext_cs col cs
+      put ec_ext_ce col pos
+      col = add col 1
+      cs = add pos 1
+    end
+  end
+  if ne add col 1 want_cols
+    ret false
+  end
+  put ec_ext_cs col cs
+  put ec_ext_ce col lend
+  ret true
+end
+
+fn ec_read_ext_tsv idx ulong to int
+  if not ec_copy_path idx
+    ret EC_ERR_IO
+  end
+  fd = fopen ec_path 0 get ec_path_l 0 0 0
+  if lt fd 0
+    ret EC_ERR_IO
+  end
+  nr = read int fd ec_ext_buf 0 16300
+  z = fclose int fd
+  if le nr 0
+    ret EC_ERR_IO
+  end
+  put ec_ext_n 0 ulong nr
+  ret EC_OK
+end
+
+note Parse external settlement TSV:
+note Line 0 (9 cols): chain_hex prev_hex curr_hex epoch gross auth_wage seats flat_share dust
+note Lines 1..K (6 cols): row_type acct_id payout cap_rem ext_prev ext_next
+fn ec_parse_ext_settlement header_only bool to int
+  n = get ec_ext_n 0
+  pos = ulong 0
+  lnum = ulong 0
+  rcnt = ulong 0
+  ch32 = new uchar 32 0
+  pr32 = new uchar 32 0
+  cr32 = new uchar 32 0
+  while lt pos n bound 64
+    ls = pos
+    while and lt pos n ne get ec_ext_buf pos 10 bound 2048
+      pos = add pos 1
+    end
+    lend = pos
+    if and gt lend ls eq get ec_ext_buf sub lend 1 13
+      lend = sub lend 1
+    end
+    if lt pos n
+      pos = add pos 1
+    end
+    if gt lend ls
+      if eq lnum 0
+        if not ec_split_ext_line ls lend 9
+          ret EC_ERR_WITNESS
+        end
+        if not ec_parse_hex32_col 0 ch32
+          ret EC_ERR_WITNESS
+        end
+        if not ec_parse_hex32_col 1 pr32
+          ret EC_ERR_WITNESS
+        end
+        if not ec_parse_hex32_col 2 cr32
+          ret EC_ERR_WITNESS
+        end
+        for i ulong 32
+          put ec_exp_chain i get ch32 i
+          put ec_exp_prev i get pr32 i
+          put ec_exp_curr i get cr32 i
+        end
+        put ec_exp_pub 0 ec_parse_u64_col 3
+        put ec_exp_pub 1 ec_parse_u64_col 4
+        put ec_exp_pub 2 ec_parse_u64_col 5
+        put ec_exp_pub 3 ec_parse_u64_col 6
+        put ec_exp_pub 4 ec_parse_u64_col 7
+        put ec_exp_pub 5 ec_parse_u64_col 8
+        if header_only
+          ret EC_OK
+        end
+      else
+        if ge rcnt 31
+          ret EC_ERR_WITNESS
+        end
+        if not ec_split_ext_line ls lend 6
+          ret EC_ERR_WITNESS
+        end
+        base = mul rcnt 6
+        put ec_ext_rows base ec_parse_u64_col 0
+        put ec_ext_rows add base 1 ec_parse_u64_col 1
+        put ec_ext_rows add base 2 ec_parse_u64_col 2
+        put ec_ext_rows add base 3 ec_parse_u64_col 3
+        put ec_ext_rows add base 4 ec_parse_u64_col 4
+        put ec_ext_rows add base 5 ec_parse_u64_col 5
+        rcnt = add rcnt 1
+      end
+      lnum = add lnum 1
+    end
+  end
+  if or eq lnum 0 eq rcnt 0
+    ret EC_ERR_WITNESS
+  end
+  put ec_ext_rcnt 0 rcnt
+  ret EC_OK
+end
+
+note Populate full 39-column AIR trace from external settlement rows with strict integer validation
+fn ec_build_ext_trace to int
+  r = new ulong 12 0
+  for i ulong 1248
+    put ec_tr i 0
+  end
+  for i ulong 32
+    put ec_chain_id i get ec_exp_chain i
+    put ec_prev_root i get ec_exp_prev i
+    put ec_curr_root i get ec_exp_curr i
+  end
+  rcnt = get ec_ext_rcnt 0
+  for i ulong 6
+    put ec_pub i get ec_exp_pub i
+  end
+  put ec_pub 6 rcnt
+  put ec_pub 7 1
+
+  tr = get ec_pub 1
+  wa = ulong 0
+  cc = ulong 0
+  flat = get ec_pub 4
+  for t ulong rcnt bound 31
+    b = mul t 6
+    rt = get ec_ext_rows b
+    aid = get ec_ext_rows add b 1
+    pay = get ec_ext_rows add b 2
+    crem = get ec_ext_rows add b 3
+    ep = get ec_ext_rows add b 4
+    en = get ec_ext_rows add b 5
+    if or lt rt 1 gt rt 3
+      ret EC_ERR_WITNESS
+    end
+    if gt pay tr
+      ret EC_ERR_WITNESS
+    end
+    if or gt ep 1 gt en 1
+      ret EC_ERR_WITNESS
+    end
+    slack = sub tr pay
+    if eq rt 2
+      if and eq ep 1 ne pay 0
+        ret EC_ERR_WITNESS
+      end
+      if and eq ep 1 ne en 1
+        ret EC_ERR_WITNESS
+      end
+      if gt pay crem
+        ret EC_ERR_WITNESS
+      end
+      slack = sub crem pay
+      if and eq en 1 ne slack 0
+        ret EC_ERR_WITNESS
+      end
+    end
+    if eq rt 3
+      if ne pay flat
+        ret EC_ERR_WITNESS
+      end
+    end
+    if ge slack 1048576
+      ret EC_ERR_WITNESS
+    end
+    id_gap = ulong 0
+    if lt add t 1 rcnt
+      nid = get ec_ext_rows add mul add t 1 6 1
+      if le nid aid
+        ret EC_ERR_WITNESS
+      end
+      id_gap = sub sub nid aid 1
+      if ge id_gap 256
+        ret EC_ERR_WITNESS
+      end
+    end
+    ec_fill_r r rt tr pay wa cc
+    ec_fill_r2 r crem ep en aid slack id_gap
+    ec_set_row t r
+    tr = sub tr pay
+    if eq rt 1
+      wa = add wa pay
+    end
+    if eq rt 3
+      cc = add cc 1
+    end
+  end
+  if or ne tr get ec_pub 5 ne wa get ec_pub 2
+    ret EC_ERR_WITNESS
+  end
+  if ne cc get ec_pub 3
+    ret EC_ERR_WITNESS
+  end
+  if ge tr get ec_pub 3
+    ret EC_ERR_WITNESS
+  end
+  pad_slack = sub sub get ec_pub 3 1 get ec_pub 5
+  ec_fill_r r 0 tr 0 wa cc
+  ec_fill_r2 r 0 0 0 0 pad_slack 0
+  for p ulong sub 32 rcnt bound 32
+    ec_set_row add rcnt p r
+  end
+  ret EC_OK
+end
+
+fn ec_run_prove_ext to int
+  rc_r = ec_read_ext_tsv 2
+  if ne rc_r EC_OK
+    ret ec_fail rc_r
+  end
+  rc_p = ec_parse_ext_settlement false
+  if ne rc_p EC_OK
+    ret ec_fail rc_p
+  end
+  rc_b = ec_build_ext_trace
+  if ne rc_b EC_OK
+    ret ec_fail rc_b
+  end
+  rc = ec_prove_core
+  if ne rc EC_OK
+    ret ec_fail rc
+  end
+  if not ec_copy_path 3
+    ret ec_fail EC_ERR_IO
+  end
+  fd = fopen ec_path 0 get ec_path_l 0 577 420
+  if lt fd 0
+    ret ec_fail EC_ERR_IO
+  end
+  nw = write int fd ec_pbuf 0 get ec_plen 0
+  z = fclose int fd
+  if ne nw long get ec_plen 0
+    ret ec_fail EC_ERR_IO
+  end
+  ec_wrt ec_m_prv
+  ec_u64 get ec_plen 0
+  ec_wrt ec_nl
+  ret EC_OK
+end
+
+fn ec_run_verify_ext to int
+  rc_r = ec_read_ext_tsv 2
+  if ne rc_r EC_OK
+    ret ec_fail rc_r
+  end
+  rc_p = ec_parse_ext_settlement true
+  if ne rc_p EC_OK
+    ret ec_fail rc_p
+  end
+  if not ec_copy_path 3
+    ret ec_fail EC_ERR_IO
+  end
+  fd = fopen ec_path 0 get ec_path_l 0 0 0
+  if lt fd 0
+    ret ec_fail EC_ERR_IO
+  end
+  tot = ulong 0
+  done = false
+  while not done bound 1048576
+    ec_pbuf_ensure add tot 4096
+    nr = read int fd ec_pbuf tot 4096
+    if lt nr 0
+      z = fclose int fd
+      ret ec_fail EC_ERR_IO
+    end
+    if eq nr 0
+      done = true
+    else
+      tot = add tot ulong nr
+    end
+  end
+  z = fclose int fd
+  put ec_plen 0 tot
+  exp_c = new uchar 32 0
+  for i ulong 32
+    put exp_c i get ec_exp_chain i
+  end
+  rc = ec_verify_core exp_c
+  if ne rc EC_OK
+    ret ec_fail rc
+  end
+  note Bind verified proof header strictly to independently supplied external statement & prior root!
+  for i ulong 32
+    if ne get ec_prev_root i get ec_exp_prev i
+      ret ec_fail EC_ERR_STMT
+    end
+    if ne get ec_curr_root i get ec_exp_curr i
+      ret ec_fail EC_ERR_STMT
+    end
+  end
+  for i ulong 6
+    if ne get ec_pub i get ec_exp_pub i
+      ret ec_fail EC_ERR_STMT
+    end
+  end
+  ec_wrt ec_m_ver
+  ret EC_OK
+end
+
 fn main to int
   if lt argcnt 2
     ec_werr ec_m_use
@@ -1798,6 +2167,12 @@ fn main to int
       ret ec_fail EC_ERR_IO
     end
     ret ec_run_verify_file
+  end
+  if and eq argcnt 4 ec_arg_eq 1 ec_c_pext
+    ret ec_run_prove_ext
+  end
+  if and eq argcnt 4 ec_arg_eq 1 ec_c_vext
+    ret ec_run_verify_ext
   end
   ec_werr ec_m_use
   ret EC_ERR_IO

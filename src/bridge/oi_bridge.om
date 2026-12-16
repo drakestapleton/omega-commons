@@ -13,6 +13,7 @@ note   src/bridge/bazinga_bridge.om
 
 const OI_PURPOSE_INFERENCE ulong 1
 const OI_OM3C01_LEN ulong 96
+const OI_ERR_DUP_CREDIT int 79
 
 note Active synthetic user & ledger state for bridge selftest
 global oi_user_seed uchar 32
@@ -25,16 +26,45 @@ note 96-byte OM3C01 Omega Tile resource certificate buffer
 global oi_tile_cert uchar 96
 global oi_consent_sig uchar 64
 
+note Operational M8 wire I/O & persistent credit ledger buffers
+global oi_path uchar 512
+global oi_path_l ulong 1
+global oi_fbuf uchar 65536
+global oi_fbuf_l ulong 1
+global oi_ompl_buf uchar 1024
+global oi_ompl_l ulong 1
+global oi_ompp_buf uchar 256
+global oi_grant_buf uchar 256
+global oi_kb_a uchar 64
+global oi_kb_b uchar 64
+global oi_kb_c uchar 64
+global oi_cld_buf uchar 2128
+
 global oi_arg uchar 256
 global oi_num uchar 32
 
 text oi_m_ompl "OMPL01"
+text oi_m_ompp "OMPP01"
 text oi_m_om3c "OM3C01"
+text oi_m_ocsh "OCSH01"
+text oi_m_cld "OCOILD"
 text oi_dom_consent "OCOI01-CONSENT-V1"
+text oi_dom_stage "OMPP01-STAGE-V1"
+text oi_dom_job "OCOI01-JOB-V1"
+text oi_dom_shgr "OCSH01-GRANT-V1"
+text oi_fw_pem "BEGIN PRIVATE KEY"
+text oi_t_none "none"
 
 text oi_cmd_self "selftest"
 text oi_cmd_fw "check-firewall"
-text oi_msg_use "usage: oi_bridge <selftest|check-firewall MAGIC6 private_flag>\n"
+text oi_cmd_epl "emit-ompl01"
+text oi_cmd_epp "emit-ompp01"
+text oi_cmd_cred "credit-job"
+text oi_cmd_filt "filter-bazinga"
+text oi_msg_use "usage: oi_bridge <selftest|check-firewall|emit-ompl01|emit-ompp01|credit-job|filter-bazinga>\n"
+text oi_msg_cred1 "OCOI01 CREDIT-JOB PASS ocu_synth_total="
+text oi_msg_cred2 " jobs_credited="
+text oi_msg_filt "OCOI01 BAZINGA-FILTER ALLOW payload_clean=true bytes="
 text oi_msg_pass1 "OCOI01 SELFTEST PASS ocu_synth_credited="
 text oi_msg_pass2 " finalized_epochs="
 text oi_msg_pass3 " positives=3 neg_controls=10 gpu_scope=NOT_RUN\n"
@@ -383,6 +413,662 @@ fn oi_run_selftest to int
   ret OI_OK
 end
 
+fn oi_copy_path idx ulong to bool
+  rn = argread idx oi_path 0 500
+  if le rn 0
+    ret false
+  end
+  put oi_path_l 0 ulong rn
+  ret true
+end
+
+fn oi_read_key idx ulong slot ulong to int
+  if not oi_copy_path idx
+    ret OI_ERR_IO
+  end
+  fd = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fd 0
+    ret OI_ERR_IO
+  end
+  nr = long 0
+  if eq slot 0
+    nr = read int fd oi_kb_a 0 64
+  else
+    if eq slot 1
+      nr = read int fd oi_kb_b 0 64
+    else
+      nr = read int fd oi_kb_c 0 64
+    end
+  end
+  z = fclose int fd
+  if ne nr 64
+    ret OI_ERR_IO
+  end
+  ret OI_OK
+end
+
+fn oi_cld_put64 off ulong v ulong to void
+  for b ulong 8
+    put oi_cld_buf add off b uchar and shr v mul b 8 255
+  end
+end
+
+fn oi_cld_get64 off ulong to ulong
+  v = ulong 0
+  for b ulong 8
+    v = or v shl ulong get oi_cld_buf add off b mul b 8
+  end
+  ret v
+end
+
+note Emit byte-exact Open Intelligence OMPL01 v1 binary pool record (228B or 260B)
+fn oi_run_emit_ompl01 to int
+  if ne argcnt 6
+    ret oi_fail OI_ERR_IO
+  end
+  if ne oi_read_key 2 0 OI_OK
+    ret oi_fail OI_ERR_IO
+  end
+  if ne oi_read_key 3 1 OI_OK
+    ret oi_fail OI_ERR_IO
+  end
+  has_rev = not oi_arg_eq 4 oi_t_none
+  if has_rev
+    if ne oi_read_key 4 2 OI_OK
+      ret oi_fail OI_ERR_IO
+    end
+  end
+  for i ulong 320
+    put oi_ompl_buf i 0
+  end
+  p = ulong 0
+  for i ulong 6
+    put oi_ompl_buf p get oi_m_ompl i
+    p = add p 1
+  end
+  note Epoch = 1 (u64 LE)
+  put oi_ompl_buf p 1
+  p = add p 8
+  note Pool identity = pool_root_pk (32B)
+  for i ulong 32
+    put oi_ompl_buf p get oi_kb_a add 32 i
+    p = add p 1
+  end
+  note Policy = 36 (bit 5 mandatory firewall + bit 2 spot checks)
+  put oi_ompl_buf p 36
+  p = add p 8
+  note Co-admins count = 0 (u16 LE)
+  p = add p 2
+  note Members count = 1 (u16 LE): worker_pk[32] + role=2 (always-ready contributor)
+  put oi_ompl_buf p 1
+  p = add p 2
+  for i ulong 32
+    put oi_ompl_buf p get oi_kb_b add 32 i
+    p = add p 1
+  end
+  put oi_ompl_buf p 2
+  p = add p 8
+  note Revocations count (0 or 1)
+  if has_rev
+    put oi_ompl_buf p 1
+    p = add p 2
+    for i ulong 32
+      put oi_ompl_buf p get oi_kb_c add 32 i
+      p = add p 1
+    end
+  else
+    p = add p 2
+  end
+  note Parent = 32 zero bytes at genesis
+  p = add p 32
+  note Issuer = pool_root_pk (32B)
+  for i ulong 32
+    put oi_ompl_buf p get oi_kb_a add 32 i
+    p = add p 1
+  end
+  note Ed25519 signature over all preceding bytes [0..p)
+  sd = new uchar 32 0
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  for i ulong 32
+    put sd i get oi_kb_a i
+  end
+  for i ulong p bound 512
+    put msg i get oi_ompl_buf i
+  end
+  ues_sign sd msg p sig
+  for i ulong 32
+    put sd i 0
+  end
+  cpufence
+  for i ulong 64
+    put oi_ompl_buf p get sig i
+    p = add p 1
+  end
+  if not oi_copy_path 5
+    ret oi_fail OI_ERR_IO
+  end
+  fd = fopen oi_path 0 get oi_path_l 0 577 420
+  if lt fd 0
+    ret oi_fail OI_ERR_IO
+  end
+  nw = write int fd oi_ompl_buf 0 p
+  z = fclose int fd
+  if ne nw long p
+    ret oi_fail OI_ERR_IO
+  end
+  oi_wrt oi_msg_ok
+  ret OI_OK
+end
+
+note Emit real 96-byte OM3C01 tile cert + exact 196-byte Open Intelligence OMPP01 binary stage frame
+fn oi_run_emit_ompp01 to int
+  if ne argcnt 8
+    ret oi_fail OI_ERR_IO
+  end
+  sess = oi_parse_u64 3
+  tpos = oi_parse_u64 4
+  flay = oi_parse_u64 5
+  llay = oi_parse_u64 6
+  if le llay flay
+    ret oi_fail OI_ERR_BAD_TILE_CERT
+  end
+  oi_make_tile_cert flay 0
+  if not oi_copy_path 2
+    ret oi_fail OI_ERR_IO
+  end
+  fd1 = fopen oi_path 0 get oi_path_l 0 577 420
+  if lt fd1 0
+    ret oi_fail OI_ERR_IO
+  end
+  nw1 = write int fd1 oi_tile_cert 0 96
+  z1 = fclose int fd1
+  if ne nw1 96
+    ret oi_fail OI_ERR_IO
+  end
+  note Compute SHA-256 of raw 96-byte OM3C01 cert
+  shEnsure 128
+  for i ulong 96
+    put sh_dat i get oi_tile_cert i
+  end
+  sh_all 96
+  for i ulong 256
+    put oi_ompp_buf i 0
+  end
+  for i ulong 6
+    put oi_ompp_buf i get oi_m_ompp i
+  end
+  for b ulong 8
+    put oi_ompp_buf add 6 b uchar and shr sess mul b 8 255
+  end
+  for b ulong 4
+    put oi_ompp_buf add 22 b uchar and shr tpos mul b 8 255
+  end
+  for i ulong 32
+    put oi_ompp_buf add 26 i uchar add 65 i
+    put oi_ompp_buf add 68 i get sh_dig i
+  end
+  put oi_ompp_buf 58 uchar and flay 255
+  put oi_ompp_buf 59 uchar and shr flay 8 255
+  put oi_ompp_buf 60 uchar and llay 255
+  put oi_ompp_buf 61 uchar and shr llay 8 255
+  note dtype=1 (binary32), width=16 (64 bytes activations -> total 196B)
+  put oi_ompp_buf 62 1
+  put oi_ompp_buf 64 16
+  note Finite synthetic binary32 activations (0x3f800000 = 1.0f repeated)
+  for k ulong 16
+    put oi_ompp_buf add 100 add mul k 4 3 0x3f
+    put oi_ompp_buf add 100 add mul k 4 2 0x80
+  end
+  note Trailing 32B digest: SHA-256("OMPP01-STAGE-V1" || header[0..100) || activations[0..64))
+  shEnsure 256
+  dl = len oi_dom_stage
+  for i ulong dl bound 32
+    put sh_dat i get oi_dom_stage i
+  end
+  for i ulong 164
+    put sh_dat add dl i get oi_ompp_buf i
+  end
+  sh_all add dl 164
+  for i ulong 32
+    put oi_ompp_buf add 164 i get sh_dig i
+  end
+  if not oi_copy_path 7
+    ret oi_fail OI_ERR_IO
+  end
+  fd2 = fopen oi_path 0 get oi_path_l 0 577 420
+  if lt fd2 0
+    ret oi_fail OI_ERR_IO
+  end
+  nw2 = write int fd2 oi_ompp_buf 0 196
+  z2 = fclose int fd2
+  if ne nw2 196
+    ret oi_fail OI_ERR_IO
+  end
+  oi_wrt oi_msg_ok
+  ret OI_OK
+end
+
+fn oi_verify_ompl01_worker wpk view uchar 32 to int
+  n = get oi_ompl_l 0
+  if or lt n 188 gt n 1024
+    ret OI_ERR_BAD_MAGIC
+  end
+  for i ulong 6
+    if ne get oi_ompl_buf i get oi_m_ompl i
+      ret OI_ERR_BAD_MAGIC
+    end
+  end
+  note Policy bit 5 (32) mandatory firewall must be set
+  if eq and ulong get oi_ompl_buf 46 32 0
+    ret OI_ERR_BAD_MAGIC
+  end
+  pk = new uchar 32 0
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  for i ulong 32
+    put pk i get oi_ompl_buf add 14 i
+  end
+  mlen = sub n 64
+  for i ulong mlen bound 1024
+    put msg i get oi_ompl_buf i
+  end
+  for i ulong 64
+    put sig i get oi_ompl_buf add mlen i
+  end
+  if ne edverify pk msg mlen sig 0 1
+    ret OI_ERR_BAD_MAGIC
+  end
+  note Parse co_admins, members, revocations; verify worker is active and NOT revoked
+  p = ulong 54
+  ca_cnt = or ulong get oi_ompl_buf p shl ulong get oi_ompl_buf add p 1 8
+  p = add add p 2 mul ca_cnt 32
+  if ge add p 2 mlen
+    ret OI_ERR_BAD_MAGIC
+  end
+  mem_cnt = or ulong get oi_ompl_buf p shl ulong get oi_ompl_buf add p 1 8
+  p = add p 2
+  found_mem = false
+  for m ulong mem_cnt bound 16
+    if gt add p 40 mlen
+      ret OI_ERR_BAD_MAGIC
+    end
+    same = true
+    for i ulong 32
+      if ne get oi_ompl_buf add p i get wpk i
+        same = false
+      end
+    end
+    if same
+      found_mem = true
+    end
+    p = add p 40
+  end
+  if ge add p 2 mlen
+    ret OI_ERR_BAD_MAGIC
+  end
+  rev_cnt = or ulong get oi_ompl_buf p shl ulong get oi_ompl_buf add p 1 8
+  p = add p 2
+  for r ulong rev_cnt bound 16
+    if gt add p 32 mlen
+      ret OI_ERR_BAD_MAGIC
+    end
+    same_r = true
+    for i ulong 32
+      if ne get oi_ompl_buf add p i get wpk i
+        same_r = false
+      end
+    end
+    if same_r
+      ret OI_ERR_REVOKED_MEMBER
+    end
+    p = add p 32
+  end
+  if not found_mem
+    ret OI_ERR_REVOKED_MEMBER
+  end
+  ret OI_OK
+end
+
+fn oi_verify_ompp01_stage to int
+  for i ulong 6
+    if ne get oi_ompp_buf i get oi_m_ompp i
+      ret OI_ERR_BAD_TILE_CERT
+    end
+  end
+  flay = or ulong get oi_ompp_buf 58 shl ulong get oi_ompp_buf 59 8
+  llay = or ulong get oi_ompp_buf 60 shl ulong get oi_ompp_buf 61 8
+  if le llay flay
+    ret OI_ERR_BAD_TILE_CERT
+  end
+  if or ne get oi_ompp_buf 62 1 ne get oi_ompp_buf 64 16
+    ret OI_ERR_BAD_TILE_CERT
+  end
+  note Verify OM3C01 digest matches OMPP01[68..100)
+  shEnsure 128
+  for i ulong 96
+    put sh_dat i get oi_tile_cert i
+  end
+  sh_all 96
+  for i ulong 32
+    if ne get oi_ompp_buf add 68 i get sh_dig i
+      ret OI_ERR_BAD_TILE_CERT
+    end
+  end
+  note Verify OMPP01 trailing SHA-256("OMPP01-STAGE-V1" || header || activations)
+  shEnsure 256
+  dl = len oi_dom_stage
+  for i ulong dl bound 32
+    put sh_dat i get oi_dom_stage i
+  end
+  for i ulong 164
+    put sh_dat add dl i get oi_ompp_buf i
+  end
+  sh_all add dl 164
+  for i ulong 32
+    if ne get oi_ompp_buf add 164 i get sh_dig i
+      ret OI_ERR_BAD_TILE_CERT
+    end
+  end
+  ret OI_OK
+end
+
+fn oi_verify_ocsh01_grant_buf to int
+  for i ulong 6
+    if ne get oi_grant_buf i get oi_m_ocsh i
+      ret OI_ERR_NO_CONSENT
+    end
+  end
+  pk = new uchar 32 0
+  sig = new uchar 64 0
+  msg = new uchar 65536 0
+  for i ulong 32
+    put pk i get oi_grant_buf add 6 i
+  end
+  for i ulong 64
+    put sig i get oi_grant_buf add 70 i
+  end
+  dl = len oi_dom_shgr
+  for i ulong dl bound 32
+    put msg i get oi_dom_shgr i
+  end
+  for i ulong 70
+    put msg add dl i get oi_grant_buf i
+  end
+  if ne edverify pk msg add dl 70 sig 0 1
+    ret OI_ERR_NO_CONSENT
+  end
+  note Check purpose bit 16 (SH_PURP_POOL) is granted
+  if eq and ulong get oi_grant_buf 46 16 0
+    ret OI_ERR_NO_CONSENT
+  end
+  ret OI_OK
+end
+
+note Persistent credit-job: verifies OMPL01 + OMPP01 + OM3C01 + OCSH01 and prevents duplicate credit across handoff
+fn oi_run_credit_job to int
+  if ne argcnt 9
+    ret oi_fail OI_ERR_IO
+  end
+  if not oi_copy_path 3
+    ret oi_fail OI_ERR_IO
+  end
+  fd1 = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fd1 0
+    ret oi_fail OI_ERR_IO
+  end
+  n1 = read int fd1 oi_ompl_buf 0 1024
+  z1 = fclose int fd1
+  if le n1 0
+    ret oi_fail OI_ERR_BAD_MAGIC
+  end
+  put oi_ompl_l 0 ulong n1
+
+  if not oi_copy_path 4
+    ret oi_fail OI_ERR_IO
+  end
+  fd2 = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fd2 0
+    ret oi_fail OI_ERR_IO
+  end
+  n2 = read int fd2 oi_ompp_buf 0 256
+  z2 = fclose int fd2
+  if ne n2 196
+    ret oi_fail OI_ERR_BAD_TILE_CERT
+  end
+
+  if not oi_copy_path 5
+    ret oi_fail OI_ERR_IO
+  end
+  fd3 = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fd3 0
+    ret oi_fail OI_ERR_IO
+  end
+  n3 = read int fd3 oi_tile_cert 0 96
+  z3 = fclose int fd3
+  if ne n3 96
+    ret oi_fail OI_ERR_BAD_TILE_CERT
+  end
+
+  if not oi_copy_path 6
+    ret oi_fail OI_ERR_IO
+  end
+  fd4 = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fd4 0
+    ret oi_fail OI_ERR_IO
+  end
+  n4 = read int fd4 oi_grant_buf 0 134
+  z4 = fclose int fd4
+  if ne n4 134
+    ret oi_fail OI_ERR_NO_CONSENT
+  end
+
+  if ne oi_read_key 7 1 OI_OK
+    ret oi_fail OI_ERR_IO
+  end
+  wpk = new uchar 32 0
+  for i ulong 32
+    put wpk i get oi_kb_b add 32 i
+  end
+  ocu_amt = oi_parse_u64 8
+
+  rc1 = oi_verify_ompl01_worker wpk
+  if ne rc1 OI_OK
+    ret oi_fail rc1
+  end
+  rc2 = oi_verify_tile_cert
+  if ne rc2 OI_OK
+    ret oi_fail rc2
+  end
+  rc3 = oi_verify_ompp01_stage
+  if ne rc3 OI_OK
+    ret oi_fail rc3
+  end
+  rc4 = oi_verify_ocsh01_grant_buf
+  if ne rc4 OI_OK
+    ret oi_fail rc4
+  end
+
+  note Compute stage job nullifier independent of worker_pk -> blocks duplicate credit across contributor handoff!
+  shEnsure 128
+  dl = len oi_dom_job
+  p = ulong 0
+  for i ulong dl bound 32
+    put sh_dat p get oi_dom_job i
+    p = add p 1
+  end
+  for i ulong 56
+    put sh_dat p get oi_ompp_buf add 6 i
+    p = add p 1
+  end
+  sh_all p
+  jnull = new uchar 32 0
+  for i ulong 32
+    put jnull i get sh_dig i
+  end
+
+  note Load existing persistent credit ledger or initialize fresh
+  if not oi_copy_path 2
+    ret oi_fail OI_ERR_IO
+  end
+  fdl = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fdl 0
+    for i ulong 2102
+      put oi_cld_buf i 0
+    end
+    for i ulong 6
+      put oi_cld_buf i get oi_m_cld i
+    end
+  else
+    nl = read int fdl oi_cld_buf 0 2102
+    zl = fclose int fdl
+    if ne nl 2102
+      ret oi_fail OI_ERR_BAD_MAGIC
+    end
+    for i ulong 6
+      if ne get oi_cld_buf i get oi_m_cld i
+        ret oi_fail OI_ERR_BAD_MAGIC
+      end
+    end
+    shEnsure 2080
+    for i ulong 2070
+      put sh_dat i get oi_cld_buf i
+    end
+    sh_all 2070
+    for i ulong 32
+      if ne get oi_cld_buf add 2070 i get sh_dig i
+        ret oi_fail OI_ERR_BAD_MAGIC
+      end
+    end
+  end
+
+  cnt = oi_cld_get64 14
+  for k ulong cnt bound 64
+    off = add 22 mul k 32
+    same = true
+    for i ulong 32
+      if ne get oi_cld_buf add off i get jnull i
+        same = false
+      end
+    end
+    if same
+      ret oi_fail OI_ERR_DUP_CREDIT
+    end
+  end
+  if ge cnt 64
+    ret oi_fail OI_ERR_DUP_CREDIT
+  end
+  off2 = add 22 mul cnt 32
+  for i ulong 32
+    put oi_cld_buf add off2 i get jnull i
+  end
+  ntot = add oi_cld_get64 6 ocu_amt
+  ncnt = add cnt 1
+  oi_cld_put64 6 ntot
+  oi_cld_put64 14 ncnt
+  shEnsure 2080
+  for i ulong 2070
+    put sh_dat i get oi_cld_buf i
+  end
+  sh_all 2070
+  for i ulong 32
+    put oi_cld_buf add 2070 i get sh_dig i
+  end
+  fdw = fopen oi_path 0 get oi_path_l 0 577 420
+  if lt fdw 0
+    ret oi_fail OI_ERR_IO
+  end
+  nww = write int fdw oi_cld_buf 0 2102
+  zw = fclose int fdw
+  if ne nww 2102
+    ret oi_fail OI_ERR_IO
+  end
+
+  oi_wrt oi_msg_cred1
+  oi_u64 ntot
+  oi_wrt oi_msg_cred2
+  oi_u64 ncnt
+  oi_wrt oi_nl
+  ret OI_OK
+end
+
+fn oi_fbuf_has_marker n ulong pat view uchar * to bool
+  pl = len pat
+  if or eq pl 0 lt n pl
+    ret false
+  end
+  lim = add sub n pl 1
+  for i ulong lim bound 65536
+    ok = true
+    for j ulong pl bound 32
+      if ne get oi_fbuf add i j get pat j
+        ok = false
+      end
+    end
+    if ok
+      ret true
+    end
+  end
+  ret false
+end
+
+note Payload-level Bazinga OMZA01 replication firewall: scans header AND full body bytes
+fn oi_run_filter_bazinga to int
+  if ne argcnt 4
+    ret oi_fail OI_ERR_IO
+  end
+  if not oi_copy_path 2
+    ret oi_fail OI_ERR_IO
+  end
+  fd = fopen oi_path 0 get oi_path_l 0 0 0
+  if lt fd 0
+    ret oi_fail OI_ERR_IO
+  end
+  nr = read int fd oi_fbuf 0 65500
+  z = fclose int fd
+  if lt nr 6
+    ret oi_fail OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
+  n = ulong nr
+  m6 = new uchar 6 0
+  for i ulong 6
+    put m6 i get oi_fbuf i
+  end
+  rc = bz_firewall_check_magic m6 0
+  if ne rc OI_OK
+    ret oi_fail rc
+  end
+  note Scan entire payload for smuggled private markers (OCSH01, OMPP01, OMSS01, BEGIN PRIVATE KEY)
+  if oi_fbuf_has_marker n bz_m_ocsh
+    ret oi_fail OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
+  if oi_fbuf_has_marker n bz_m_ompp
+    ret oi_fail OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
+  if oi_fbuf_has_marker n bz_m_omss
+    ret oi_fail OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
+  if oi_fbuf_has_marker n oi_fw_pem
+    ret oi_fail OI_ERR_PRIVATE_LEAK_BLOCKED
+  end
+  if not oi_copy_path 3
+    ret oi_fail OI_ERR_IO
+  end
+  fd2 = fopen oi_path 0 get oi_path_l 0 577 420
+  if lt fd2 0
+    ret oi_fail OI_ERR_IO
+  end
+  nw = write int fd2 oi_fbuf 0 n
+  z2 = fclose int fd2
+  if ne nw long n
+    ret oi_fail OI_ERR_IO
+  end
+  oi_wrt oi_msg_filt
+  oi_u64 n
+  oi_wrt oi_nl
+  ret OI_OK
+end
+
 fn main to int
   ac = argcnt
   m6 = new uchar 6 0
@@ -412,6 +1098,18 @@ fn main to int
     end
     oi_wrt oi_msg_ok
     ret OI_OK
+  end
+  if oi_arg_eq 1 oi_cmd_epl
+    ret oi_run_emit_ompl01
+  end
+  if oi_arg_eq 1 oi_cmd_epp
+    ret oi_run_emit_ompp01
+  end
+  if oi_arg_eq 1 oi_cmd_cred
+    ret oi_run_credit_job
+  end
+  if oi_arg_eq 1 oi_cmd_filt
+    ret oi_run_filter_bazinga
   end
   oi_werr oi_msg_use
   ret OI_ERR_IO

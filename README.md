@@ -6,37 +6,38 @@
 
 Think of **Open Intelligence** as the electrical grid connecting everyone's spare compute, and **Omega Commons** as the constitution, property title, and circuit breaker wired directly into that grid. Built 100% in Pure Seeded Omega (`.om`) with independently replayable Evidentia (`OMEV02`) zero-axiom proofs, Omega Commons gives individuals cryptographic custody over their own digital shadow, lets communities govern locally above an auditable rights floor, repays early builders and investors up to a hard cap before their claims permanently extinguish, splits surplus equally across verified members, and ensures every participant can walk away or fork without losing their data or keys.
 
-> **Status & Scope (Pre-Production Synthetic Qualification, 8 of 8 Milestones Verified on `a64macos` & `a64linux`):** All 8 milestones (`M0` through `M7`), all 18 constitutional clauses in [CONSTITUTIONAL_SPEC.tsv](specs/CONSTITUTIONAL_SPEC.tsv), all 7 registered wire contracts (`OCSPEC`, `OCSH01`, `OCFD01`, `OCEC01`, `OCFS01`, `OCID01`, `OCOI01`), and all 7 zero-axiom `OMEV02` proofs are dual-host verified on Apple Silicon (`a64macos`) and DGX Spark Linux (`a64linux`). All qualification uses synthetic identities, synthetic personal data, and nonredeemable synthetic accounting units (`OCU_SYNTH`). GPU silicon execution and `x86linux` emulation are explicitly `NOT_RUN` in this CPU-only release. Independent external cryptographic, privacy, economic, and legal review is required before handling real sensitive human data or redeemable value.
+> **Status & Scope (Pre-Production Synthetic Operational Qualification, `M0` through `M8` Verified on `a64macos` & `a64linux`):** All 9 milestones (`M0` through `M8`), all 18 unique constitutional clauses in [CONSTITUTIONAL_SPEC.tsv](specs/CONSTITUTIONAL_SPEC.tsv), all 7 registered wire contracts (`OCSPEC`, `OCSH01`, `OCFD01`, `OCEC01`, `OCFS01`, `OCID01`, `OCOI01`), and all 8 zero-axiom `OMEV02` proofs are dual-host verified across Apple Silicon (`a64macos`) and DGX Spark Linux (`a64linux`). All qualification uses synthetic identities, synthetic personal data, and nonredeemable synthetic accounting units (`OCU_SYNTH`). **`EXTERNALLY_AUDITED=NO` (`NOT_RUN`)**, physical GPU silicon execution is **`NOT_RUN`**, and `x86linux` emulation is **`NOT_RUN`**. See [LIMITATIONS_AND_TRUST.md](specs/LIMITATIONS_AND_TRUST.md) for the full 5-tier evidence separation (`MODEL_PROVED` / `IMPLEMENTED` / `HOST_VERIFIED` / `INTEGRATION_VERIFIED` / `EXTERNALLY_AUDITED`).
 
-## Reproduce All 8 Milestones in One Command
+## Reproduce All 9 Milestones (Including M8 Operational Lifecycle) in One Command
 
-Requires the pinned Pure Seeded Omega compiler (`omc.lock`), `omega-inspector`, `evidentia_store`, `evidentia_kernel_v2`, and GNU `timeout`:
+Requires the pinned Pure Seeded Omega compiler (`omc.lock`), `omega-inspector`, `evidentia_store`, `evidentia_kernel_v2`, `zinga` (optional live Bazinga loopback sync), and GNU `timeout`:
 
 ```sh
 sh scripts/gate_all.sh native
 ```
 
-## Milestone & Constitutional Proof Ledger (`Effect: 100% (8 of 8)`)
+## Milestone & Evidence-Tier Ledger (`Effect: 100% (9 of 9)`)
 
-| Milestone | Wire Contract | What It Enforces | Dual-Host Status (`a64macos` & `a64linux`) | Receipt |
+| Milestone | Wire Contract | `IMPLEMENTED` + `HOST_VERIFIED` + `INTEGRATION_VERIFIED` Scope | `EXTERNALLY_AUDITED` | Receipt |
 | :--- | :--- | :--- | :--- | :--- |
-| **M0: Constitutional Spec & Traceability** | `OCSPEC` (`OCSPEC01-RIGHTS-V1`) | Machine-readable 18-clause rights matrix, zero-collision magic check, pinned `omc.lock` gate | `PASS` (3 pos / 9 neg, `OMEV02` `axiom_mask=0`) | [m0/RECEIPT.md](docs/evidence/m0/RECEIPT.md) |
-| **M1: Digital Shadow & Relational Consent** | `OCSH01` (`OCSH01-SHADOW-V1`) | 6-region shadow, expiring/revocable Ed25519 grants, anti-hostage self-export, Personal Data Firewall (`guard-file`), derived-data DAG `cpufence` zeroization | `PASS` (3 pos / 17 neg, `OMEV02` `axiom_mask=0`) | [m1/RECEIPT.md](docs/evidence/m1/RECEIPT.md) |
-| **M2: Sovereignty-Preserving Federalism** | `OCFD01` (`OCFD01-FEDERAL-V1`) | Charter floor (`0x1f`, `<=500` bps), protected-rights upgrade ratchet (`rc=74`), severance, fork with zero auto-copy of shadows/keys, cross-fork nullifiers | `PASS` (2 pos / 12 neg, `OMEV02` `axiom_mask=0`) | [m2/RECEIPT.md](docs/evidence/m2/RECEIPT.md) |
-| **M3: Settlement Proof AIR & Flat Dividends** | `OCEC01` (`OCEC01-SETTLE-V1`) | 39-col blinded Goldilocks `F_{p^2}` STARK (`base_field_bits=64`, `extension_degree=2`, `challenge_field=F_p2`, `queries=67`, `blowup=8`, `grinding=20`, `proven_johnson_bits=120.5`, `conjectured_soundness_bits=128.0`, `96` randomizers/col, `256`-bit salted Merkle) proving conservation, caps, permanent extinction, equal shares, overflow & duplicate safety | `PASS` (3 pos / 12 neg, `OMEV02` `axiom_mask=0`) | [m3/RECEIPT.md](docs/evidence/m3/RECEIPT.md) |
-| **M4: Privacy-Preserving Federated Statistics** | `OCFS01` (`OCFS01-FEDSTAT-V1`) | 128-bit HES v1.1 (`ring_degree=4096`, `log2_q=108`) 3-custodian additive threshold BFV, OS `/dev/urandom`, separated Ed25519 keys, `2^60` smudging, 3-slot radix-1024 counters, `K>=5`, `P>=500`, overlap differencing guard, `(epsilon<=1.000, delta=10^-6)` ceiling | `PASS` (3 pos / 16 neg, `OMEV02` `axiom_mask=0`) | [m4/RECEIPT.md](docs/evidence/m4/RECEIPT.md) |
-| **M5: Sovereign Identity & Guardian Recovery** | `OCID01` (`OCID01-SOVID-V1`) | Multi-device enrollment/revocation, forward-secure key rotation, constant-time `GF(2^8)` `k`-of-`n` guardian Shamir recovery (`rc=77` zero Commonwealth override), portable membership, trust-domain seat nullifier | `PASS` (3 pos / 15 neg, `OMEV02` `axiom_mask=0`) | [m5/RECEIPT.md](docs/evidence/m5/RECEIPT.md) |
-| **M6: Open Intelligence & SI Ecosystem Bridge** | `OCOI01` (`OCOI01-BRIDGE-V1`) | Versioned `OMPL01`/`OMPP01`/`OM3C01` compute credit gate, Bazinga `OMZA01` default-deny private replication firewall (`rc=78`), 3-of-3 quorum monotonic finality sequencer | `PASS` (3 pos / 16 neg, `OMEV02` `axiom_mask=0`) | [m6/RECEIPT.md](docs/evidence/m6/RECEIPT.md) |
-| **M7: Unified Qualification & Upstream Brief** | `OCSPEC` | Unified `omega_commons` CLI, 18/18 active clauses, 7/7 active magics, `SHA256SUMS.txt`, `receipt-lint`, and `We the Users` multi-license contribution brief | `PASS` (2 pos / 3 neg + full `gate_all.sh`) | [m7/RECEIPT.md](docs/evidence/m7/RECEIPT.md) |
+| **M0: Constitutional Spec & Traceability** | `OCSPEC` | Machine-readable 18-clause rights matrix, zero-collision magic check, pinned `omc.lock` gate (`OMEV02` `axiom_mask=0`) | `NO` (`NOT_RUN`) | [m0/RECEIPT.md](docs/evidence/m0/RECEIPT.md) |
+| **M1: Digital Shadow & Signed Consent** | `OCSH01` | 6-region shadow, authoritative signed binary `OCSH01` grants, key rotation, revocation, anti-hostage self-export, Personal Data Firewall (`guard-signed`), lineage `cpufence` zeroization | `NO` (`NOT_RUN`) | [m1/RECEIPT.md](docs/evidence/m1/RECEIPT.md) |
+| **M2: Sovereignty-Preserving Federalism** | `OCFD01` | Charter floor (`0x1f`, `<=500` bps), upgrade ratchet (`rc=74`), real two-Commonwealth persistent stores, crash/restart two-phase migration, zero auto-copy, cross-fork nullifiers | `NO` (`NOT_RUN`) | [m2/RECEIPT.md](docs/evidence/m2/RECEIPT.md) |
+| **M3: External Settlement STARK & Dividends** | `OCEC01` | 39-col blinded Goldilocks `F_{p^2}` STARK (`base_field_bits=64`, `extension_degree=2`, `challenge_field=F_p2`, `queries=67`, `blowup=8`, `grinding=20`, `proven_johnson_bits=120.5`, `conjectured_soundness_bits=128.0`) over externally supplied chained TSV settlements | `NO` (`NOT_RUN`) | [m3/RECEIPT.md](docs/evidence/m3/RECEIPT.md) |
+| **M4: Privacy-Preserving Federated Statistics** | `OCFS01` | 128-bit HES v1.1 (`ring_degree=4096`, `log2_q=108`) 3-custodian additive threshold BFV, OS `/dev/urandom`, `2^60` smudging, 3-slot radix-1024 counters, Ed25519-signed persistent budget/overlap ledger across restarts & forks | `NO` (`NOT_RUN`) | [m4/RECEIPT.md](docs/evidence/m4/RECEIPT.md) |
+| **M5: Sovereign Identity & Guardian Recovery** | `OCID01` | Multi-device custody/revocation, key rotation, constant-time `GF(2^8)` `k`-of-`n` guardian Shamir recovery (`rc=77` zero Commonwealth override), trust-domain seat nullifiers | `NO` (`NOT_RUN`) | [m5/RECEIPT.md](docs/evidence/m5/RECEIPT.md) |
+| **M6: Open Intelligence & Bazinga Bridge** | `OCOI01` | Real `OMPL01`/`OMPP01`/`OM3C01` wire fixtures, persistent duplicate-credit refusal across contributor handoff (`rc=79`), payload-level Bazinga `OMZA01` firewall (`rc=78`), live `zinga` TCP replication | `NO` (`NOT_RUN`) | [m6/RECEIPT.md](docs/evidence/m6/RECEIPT.md) |
+| **M7: Hardened Release Validator** | `OCSPEC` | Unified `omega_commons` CLI validating exact 64-hex proof roots (`8/8`), `.omev2` SHA-256 digests (`8/8`), exact 18 unique `ACTIVE` clauses (zero duplicates), and attribution | `NO` (`NOT_RUN`) | [m7/RECEIPT.md](docs/evidence/m7/RECEIPT.md) |
+| **M8: Independent Hardening & Operational Qualification** | `OCSPEC`..`OCOI01` | Fixes both audit false passes, proves end-to-end multi-process founding-to-fork-to-recovery lifecycle on persistent stores + live `zinga` TCP sync + `8/8` independent `OMEV02` replays | `NO` (`NOT_RUN`) | [m8/RECEIPT.md](docs/evidence/m8/RECEIPT.md) |
 
 ## Explicit Limitations
 
-See [specs/LIMITATIONS_AND_TRUST.md](specs/LIMITATIONS_AND_TRUST.md) for the complete trust-model inventory, including:
+See [specs/LIMITATIONS_AND_TRUST.md](specs/LIMITATIONS_AND_TRUST.md) for the complete 5-tier trust-model inventory. Key boundaries:
+- `OMEV02` proofs establish narrow algebraic and state-machine model properties; full cryptographic soundness, witness hiding, threshold custody, and differential privacy implementations require independent external audit (`EXTERNALLY_AUDITED=NO`).
 - Local wipe proves `LOCAL_ZEROIZED_ONLY` and cannot erase already-exfiltrated external copies or trained model weights.
 - `OCFS01` provides bounded statistical `(epsilon, delta)` privacy-preserving federated statistics, NOT absolute "zero-leak" anonymity.
 - Global biometric-free proof of unique human personhood across unrelated untrusted domains remains `UNRESOLVED_EXTERNAL_BOUNDARY`.
 - `OCEC01` operates strictly on synthetic, nonredeemable `OCU_SYNTH` accounting units.
-- Vendored `ed25519.om` is variable-time; external cryptographic review is required before production deployment.
 
 ## Independent Implementation & Attribution
 

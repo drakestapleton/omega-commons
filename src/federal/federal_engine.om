@@ -33,8 +33,14 @@ global fd_nulls uchar *
 global fd_null_cnt ulong 1
 global fd_arg uchar 1024
 global fd_dig uchar 32
+global fd_path uchar 512
+global fd_path_l ulong 1
+global fd_st_a uchar 2320
+global fd_st_b uchar 2320
+global fd_kb uchar 64
 
 text fd_t_magic "OCFD01"
+text fd_t_stmag "OCFDST"
 text fd_t_dom_upg "OCFD01-UPGRADE-V1"
 text fd_t_dom_sev "OCFD01-SEVER-V1"
 text fd_t_dom_fork "OCFD01-FORK-V1"
@@ -42,9 +48,17 @@ text fd_t_dom_mig "OCFD01-MIGRATE-V1"
 text fd_t_dom_null "OCFD01-NULL-V1"
 text fd_t_dom_claim "OCFD01-CLAIM-V1"
 text fd_t_cmd_self "selftest"
+text fd_t_cmd_found "found"
+text fd_t_cmd_fork "fork"
+text fd_t_cmd_mbeg "migrate-begin"
+text fd_t_cmd_mcom "migrate-commit"
+text fd_t_cmd_spend "spend-claim"
+text fd_t_cmd_replay "replay-claim"
+text fd_t_cmd_sync "sync-nullifiers"
 
-text fd_m_use "usage: federal_engine selftest\n"
+text fd_m_use "usage: federal_engine <selftest|found|fork|migrate-begin|migrate-commit|spend-claim|replay-claim|sync-nullifiers>\n"
 text fd_m_ok "OCFD01 SELFTEST PASS floor=0x1f max_fee_bps=500 ratchet=ok severance=ok sovereign_fork=ok cross_fork_nondup=ok neg_controls=10/10\n"
+text fd_m_opok "OCFD01 PERSISTENT OP PASS\n"
 text fd_m_fail "OCFD01 FAIL code="
 text fd_nl "\n"
 
@@ -524,6 +538,493 @@ fn fd_run_selftest to int
   ret FD_OK
 end
 
+fn fd_parse_u64 idx ulong to ulong
+  rn = argread idx fd_arg 0 32
+  if le rn 0
+    ret 0
+  end
+  v = ulong 0
+  for i ulong ulong rn bound 32
+    ch = ulong get fd_arg i
+    if and ge ch 48 le ch 57
+      v = add mul v 10 sub ch 48
+    end
+  end
+  ret v
+end
+
+fn fd_copy_path idx ulong to bool
+  rn = argread idx fd_path 0 500
+  if le rn 0
+    ret false
+  end
+  put fd_path_l 0 ulong rn
+  ret true
+end
+
+fn fd_st_put64 slot ulong off ulong v ulong to void
+  for b ulong 8
+    bt = uchar and shr v mul b 8 255
+    if eq slot 0
+      put fd_st_a add off b bt
+    else
+      put fd_st_b add off b bt
+    end
+  end
+end
+
+fn fd_st_get64 slot ulong off ulong to ulong
+  v = ulong 0
+  for b ulong 8
+    bt = ulong 0
+    if eq slot 0
+      bt = ulong get fd_st_a add off b
+    else
+      bt = ulong get fd_st_b add off b
+    end
+    v = or v shl bt mul b 8
+  end
+  ret v
+end
+
+fn fd_st_save idx ulong slot ulong to int
+  if not fd_copy_path idx
+    ret FD_ERR_IO
+  end
+  shEnsure 2224
+  for i ulong 2214
+    if eq slot 0
+      put sh_dat i get fd_st_a i
+    else
+      put sh_dat i get fd_st_b i
+    end
+  end
+  sh_all 2214
+  for i ulong 32
+    if eq slot 0
+      put fd_st_a add 2214 i get sh_dig i
+    else
+      put fd_st_b add 2214 i get sh_dig i
+    end
+  end
+  fd = fopen fd_path 0 get fd_path_l 0 577 420
+  if lt fd 0
+    ret FD_ERR_IO
+  end
+  nw = long 0
+  if eq slot 0
+    nw = write int fd fd_st_a 0 2246
+  else
+    nw = write int fd fd_st_b 0 2246
+  end
+  z = fclose int fd
+  if ne nw 2246
+    ret FD_ERR_IO
+  end
+  ret FD_OK
+end
+
+fn fd_st_load idx ulong slot ulong to int
+  if not fd_copy_path idx
+    ret FD_ERR_IO
+  end
+  fd = fopen fd_path 0 get fd_path_l 0 0 0
+  if lt fd 0
+    ret FD_ERR_IO
+  end
+  nr = long 0
+  if eq slot 0
+    nr = read int fd fd_st_a 0 2246
+  else
+    nr = read int fd fd_st_b 0 2246
+  end
+  z = fclose int fd
+  if ne nr 2246
+    ret FD_ERR_IO
+  end
+  for i ulong 6
+    b = uchar 0
+    if eq slot 0
+      b = get fd_st_a i
+    else
+      b = get fd_st_b i
+    end
+    if ne b get fd_t_stmag i
+      ret FD_ERR_FLOOR
+    end
+  end
+  shEnsure 2224
+  for i ulong 2214
+    if eq slot 0
+      put sh_dat i get fd_st_a i
+    else
+      put sh_dat i get fd_st_b i
+    end
+  end
+  sh_all 2214
+  for i ulong 32
+    b = uchar 0
+    if eq slot 0
+      b = get fd_st_a add 2214 i
+    else
+      b = get fd_st_b add 2214 i
+    end
+    if ne b get sh_dig i
+      ret FD_ERR_FLOOR
+    end
+  end
+  ret FD_OK
+end
+
+fn fd_read_key idx ulong to int
+  if not fd_copy_path idx
+    ret FD_ERR_IO
+  end
+  fd = fopen fd_path 0 get fd_path_l 0 0 0
+  if lt fd 0
+    ret FD_ERR_IO
+  end
+  nr = read int fd fd_kb 0 64
+  z = fclose int fd
+  if ne nr 64
+    ret FD_ERR_IO
+  end
+  ret FD_OK
+end
+
+fn fd_st_has_null slot ulong nl view uchar 32 to bool
+  cnt = fd_st_get64 slot 158
+  for k ulong cnt bound 64
+    off = add 166 mul k 32
+    same = true
+    for i ulong 32
+      b = uchar 0
+      if eq slot 0
+        b = get fd_st_a add off i
+      else
+        b = get fd_st_b add off i
+      end
+      if ne b get nl i
+        same = false
+      end
+    end
+    if same
+      ret true
+    end
+  end
+  ret false
+end
+
+fn fd_st_add_null slot ulong nl view uchar 32 to int
+  if fd_st_has_null slot nl
+    ret FD_ERR_DUP_NULL
+  end
+  cnt = fd_st_get64 slot 158
+  if ge cnt 64
+    ret FD_ERR_DUP_NULL
+  end
+  off = add 166 mul cnt 32
+  for i ulong 32
+    if eq slot 0
+      put fd_st_a add off i get nl i
+    else
+      put fd_st_b add off i get nl i
+    end
+  end
+  fd_st_put64 slot 158 add cnt 1
+  ret FD_OK
+end
+
+fn fd_run_found to int
+  if ne argcnt 6
+    ret fd_fail FD_ERR_IO
+  end
+  if ne fd_read_key 3 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fl = fd_parse_u64 4
+  fee = fd_parse_u64 5
+  if ne fd_check_community_charter fl fee FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  for i ulong 2246
+    put fd_st_a i 0
+  end
+  for i ulong 6
+    put fd_st_a i get fd_t_stmag i
+  end
+  shEnsure 64
+  for i ulong 32
+    put sh_dat i get fd_kb add 32 i
+    put fd_st_a add 70 i get fd_kb add 32 i
+  end
+  sh_all 32
+  for i ulong 32
+    put fd_st_a add 6 i get sh_dig i
+    put fd_st_a add 38 i get sh_dig i
+  end
+  fd_st_put64 0 102 fl
+  fd_st_put64 0 110 fee
+  fd_st_put64 0 118 0
+  fd_st_put64 0 158 0
+  if ne fd_st_save 2 0 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fd_wrt fd_m_opok
+  ret FD_OK
+end
+
+fn fd_run_fork to int
+  if ne argcnt 6
+    ret fd_fail FD_ERR_IO
+  end
+  if ne fd_st_load 2 0 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_read_key 4 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  nonce = fd_parse_u64 5
+  par_c = new uchar 32 0
+  ch_sha = new uchar 32 0
+  coal_pk = new uchar 32 0
+  fork_c = new uchar 32 0
+  for i ulong 32
+    put par_c i get fd_st_a add 6 i
+    put ch_sha i get fd_st_a add 2214 i
+    put coal_pk i get fd_kb add 32 i
+  end
+  fd_derive_fork_chain par_c ch_sha coal_pk nonce fork_c
+  for i ulong 2246
+    put fd_st_b i 0
+  end
+  for i ulong 6
+    put fd_st_b i get fd_t_stmag i
+  end
+  for i ulong 32
+    put fd_st_b add 6 i get fork_c i
+    put fd_st_b add 38 i get par_c i
+    put fd_st_b add 70 i get fd_kb add 32 i
+  end
+  fd_st_put64 1 102 fd_st_get64 0 102
+  fd_st_put64 1 110 fd_st_get64 0 110
+  fd_st_put64 1 118 0
+  note Carry over existing spent nullifiers ONLY; zero private shadows or user keys copied!
+  ncnt = fd_st_get64 0 158
+  fd_st_put64 1 158 ncnt
+  for i ulong mul ncnt 32 bound 2048
+    put fd_st_b add 166 i get fd_st_a add 166 i
+  end
+  if ne fd_st_save 3 1 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fd_wrt fd_m_opok
+  ret FD_OK
+end
+
+fn fd_run_mig_begin to int
+  if ne argcnt 7
+    ret fd_fail FD_ERR_IO
+  end
+  if ne fd_st_load 2 0 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_st_load 3 1 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_read_key 4 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  ac_sh = fd_parse_u64 5
+  ac_ky = fd_parse_u64 6
+  par_c = new uchar 32 0
+  fork_c = new uchar 32 0
+  usd = new uchar 32 0
+  upk = new uchar 32 0
+  sig = new uchar 64 0
+  opts = new ulong 3 0
+  for i ulong 32
+    put par_c i get fd_st_a add 6 i
+    put fork_c i get fd_st_b add 6 i
+    put usd i get fd_kb i
+    put upk i get fd_kb add 32 i
+  end
+  fd_sign_mig usd upk par_c fork_c FD_CHOICE_MIGRATE sig
+  for i ulong 32
+    put usd i 0
+  end
+  cpufence
+  put opts 0 FD_CHOICE_MIGRATE
+  put opts 1 ac_sh
+  put opts 2 ac_ky
+  rc = fd_verify_fork_choice upk par_c fork_c sig opts
+  if ne rc FD_OK
+    ret fd_fail rc
+  end
+  if ne fd_st_get64 1 118 0
+    ret fd_fail FD_ERR_UNAUTH_MIG
+  end
+  note Phase 1: persist MIG_PENDING=1 into child store (survives crash/interruption before commit)
+  fd_st_put64 1 118 1
+  for i ulong 32
+    put fd_st_b add 126 i get upk i
+  end
+  if ne fd_st_save 3 1 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fd_wrt fd_m_opok
+  ret FD_OK
+end
+
+fn fd_run_mig_commit to int
+  if ne argcnt 5
+    ret fd_fail FD_ERR_IO
+  end
+  if ne fd_st_load 2 0 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_st_load 3 1 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_read_key 4 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  note Must be in MIG_PENDING=1 state (refuses uninitiated=0 or duplicate=2)
+  if ne fd_st_get64 1 118 1
+    ret fd_fail FD_ERR_UNAUTH_MIG
+  end
+  par_c = new uchar 32 0
+  fork_c = new uchar 32 0
+  usd = new uchar 32 0
+  upk = new uchar 32 0
+  sig = new uchar 64 0
+  opts = new ulong 3 0
+  for i ulong 32
+    put par_c i get fd_st_a add 6 i
+    put fork_c i get fd_st_b add 6 i
+    put usd i get fd_kb i
+    put upk i get fd_kb add 32 i
+    if ne get upk i get fd_st_b add 126 i
+      ret fd_fail FD_ERR_UNAUTH_MIG
+    end
+  end
+  fd_sign_mig usd upk par_c fork_c FD_CHOICE_MIGRATE sig
+  for i ulong 32
+    put usd i 0
+  end
+  cpufence
+  put opts 0 FD_CHOICE_MIGRATE
+  put opts 1 0
+  put opts 2 0
+  rc = fd_verify_fork_choice upk par_c fork_c sig opts
+  if ne rc FD_OK
+    ret fd_fail rc
+  end
+  note Phase 2: finalize migration atomically in child store (MIG_FINALIZED=2)
+  fd_st_put64 1 118 2
+  if ne fd_st_save 3 1 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fd_wrt fd_m_opok
+  ret FD_OK
+end
+
+fn fd_run_spend_claim is_replay bool to int
+  if is_replay
+    if ne argcnt 7
+      ret fd_fail FD_ERR_IO
+    end
+  else
+    if ne argcnt 6
+      ret fd_fail FD_ERR_IO
+    end
+  end
+  if ne fd_st_load 2 0 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_read_key 3 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  if ne fd_st_load 4 1 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  act_c = new uchar 32 0
+  orig_c = new uchar 32 0
+  targ_c = new uchar 32 0
+  usd = new uchar 32 0
+  upk = new uchar 32 0
+  sig = new uchar 64 0
+  nl = new uchar 32 0
+  for i ulong 32
+    put act_c i get fd_st_a add 6 i
+    put orig_c i get fd_st_b add 6 i
+    put targ_c i get fd_st_a add 6 i
+    put usd i get fd_kb i
+    put upk i get fd_kb add 32 i
+  end
+  cid = ulong 0
+  if is_replay
+    if ne fd_st_load 5 1 FD_OK
+      ret fd_fail FD_ERR_FLOOR
+    end
+    for i ulong 32
+      put targ_c i get fd_st_b add 6 i
+    end
+    cid = fd_parse_u64 6
+  else
+    cid = fd_parse_u64 5
+  end
+  fd_sign_claim usd orig_c targ_c upk cid sig
+  for i ulong 32
+    put usd i 0
+  end
+  cpufence
+  if not fd_eq32 targ_c act_c
+    ret fd_fail FD_ERR_WRONG_CHAIN
+  end
+  fd_derive_nullifier orig_c upk cid nl
+  rc = fd_st_add_null 0 nl
+  if ne rc FD_OK
+    ret fd_fail rc
+  end
+  if ne fd_st_save 2 0 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fd_wrt fd_m_opok
+  ret FD_OK
+end
+
+fn fd_run_sync_nulls to int
+  if ne argcnt 4
+    ret fd_fail FD_ERR_IO
+  end
+  if ne fd_st_load 2 0 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  if ne fd_st_load 3 1 FD_OK
+    ret fd_fail FD_ERR_FLOOR
+  end
+  nl = new uchar 32 0
+  cnt = fd_st_get64 0 158
+  for k ulong cnt bound 64
+    off = add 166 mul k 32
+    for i ulong 32
+      put nl i get fd_st_a add off i
+    end
+    if not fd_st_has_null 1 nl
+      rc = fd_st_add_null 1 nl
+      if ne rc FD_OK
+        ret fd_fail rc
+      end
+    end
+  end
+  if ne fd_st_save 3 1 FD_OK
+    ret fd_fail FD_ERR_IO
+  end
+  fd_wrt fd_m_opok
+  ret FD_OK
+end
+
 fn main to int
   if lt argcnt 2
     fd_werr fd_m_use
@@ -531,6 +1032,27 @@ fn main to int
   end
   if fd_arg_eq 1 fd_t_cmd_self
     ret fd_run_selftest
+  end
+  if fd_arg_eq 1 fd_t_cmd_found
+    ret fd_run_found
+  end
+  if fd_arg_eq 1 fd_t_cmd_fork
+    ret fd_run_fork
+  end
+  if fd_arg_eq 1 fd_t_cmd_mbeg
+    ret fd_run_mig_begin
+  end
+  if fd_arg_eq 1 fd_t_cmd_mcom
+    ret fd_run_mig_commit
+  end
+  if fd_arg_eq 1 fd_t_cmd_spend
+    ret fd_run_spend_claim false
+  end
+  if fd_arg_eq 1 fd_t_cmd_replay
+    ret fd_run_spend_claim true
+  end
+  if fd_arg_eq 1 fd_t_cmd_sync
+    ret fd_run_sync_nulls
   end
   fd_werr fd_m_use
   ret FD_ERR_IO

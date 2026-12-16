@@ -1,0 +1,11 @@
+theorem M8.alteredRootRefused
+theorem M8.duplicateClauseRefused
+theorem M8.missingClauseRefused
+theorem M8.tamperedGrantRefused
+theorem M8.revokedGrantRefused
+theorem M8.staleSignerRefused
+theorem M8.duplicateCommitRefused
+theorem M8.uninitiatedCommitRefused
+theorem M8.tamperedLedgerRefused
+theorem M8.duplicateCreditRefused
+theorem M8.validOperationalPass
