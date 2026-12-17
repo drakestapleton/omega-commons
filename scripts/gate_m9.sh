@@ -33,7 +33,7 @@ if ! command -v evidentia_kernel_v2 >/dev/null 2>&1 || ! command -v evidentia_st
 fi
 
 out_dir=${OUT_DIR:-"build/$arch"}
-for u in spec_gate shadow_engine federal_engine settle_stark privacy_budget sovid_core oi_bridge omega_commons; do
+for u in store_test fork_test spec_gate shadow_engine federal_engine settle_stark privacy_budget sovid_core oi_bridge omega_commons; do
   sh scripts/build.sh "$arch" "$u"
 done
 
@@ -56,6 +56,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+negative_count=0
 expect_rc() {
   want=$1
   label=$2
@@ -68,6 +69,7 @@ expect_rc() {
     cat "$tmp/err.txt" >&2
     exit 1
   fi
+  negative_count=$((negative_count + 1))
   echo "NEG_CTRL PASS [$label] rc=$rc"
 }
 
@@ -134,10 +136,26 @@ expect_rc 73 "M9-CONS-1 expired signed consent refused in credit-job" "$oi_bin" 
 expect_rc 73 "M9-CONS-2 stale pre-rotation consent refused in credit-job" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/st_apple.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/g_v1.ocsh" none "$tmp/rot.ocsh" 16 "$tmp/worker_1.key" 250
 expect_rc 73 "M9-CONS-3 revoked signed consent refused in credit-job" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/st_apple.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/g_v2.ocsh" "$tmp/rev_v2.ocsh" "$tmp/rot.ocsh" 19 "$tmp/worker_1.key" 250
 
+"$out_dir/store_test" "$tmp/durable"
+printf 'new image' > "$tmp/expected"
+cmp "$tmp/durable" "$tmp/expected"
+echo "STORE PASS previous image intact before publication, new image after"
+
 # Valid credit with real canonical Tile certs (Apple + Grace) and authoritative rotated consent:
 "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w1.ompl01" "$tmp/st_apple.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/g_v2.ocsh" none "$tmp/rot.ocsh" 16 "$tmp/worker_1.key" 250
 "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w2.ompl01" "$tmp/st_grace.ompp01" tests/fixtures/tile_cert_grace.om3c01 "$tmp/g_v2.ocsh" none "$tmp/rot.ocsh" 16 "$tmp/worker_2.key" 300
 expect_rc 79 "M9-CONS-4 duplicate credit across handoff refused" "$oi_bin" credit-job "$tmp/credits.ocoi" "$tmp/pool_w2.ompl01" "$tmp/st_apple.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/g_v2.ocsh" none "$tmp/rot.ocsh" 16 "$tmp/worker_2.key" 250
+
+# Credit ledger growth regression. Exercise the legacy format, promotion, reload and duplicate detection.
+cp "$tmp/credits.ocoi" "$tmp/growing.ocoi"
+for session in $(seq 1 65); do
+  "$oi_bin" bind-ompp01 tests/fixtures/tile_cert_apple.om3c01 "$session" 0 0 8 "$tmp/grow.ompp01" >/dev/null
+  "$oi_bin" credit-job "$tmp/growing.ocoi" "$tmp/pool_w1.ompl01" "$tmp/grow.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/g_v2.ocsh" none "$tmp/rot.ocsh" 16 "$tmp/worker_1.key" 1 > "$tmp/grow.log"
+done
+grep -F 'ocu_synth_total=615 jobs_credited=67' "$tmp/grow.log"
+for record in st_apple grow; do
+  expect_rc 79 "duplicate $record after expansion" "$oi_bin" credit-job "$tmp/growing.ocoi" "$tmp/pool_w1.ompl01" "$tmp/$record.ompp01" tests/fixtures/tile_cert_apple.om3c01 "$tmp/g_v2.ocsh" none "$tmp/rot.ocsh" 16 "$tmp/worker_1.key" 1
+done
 
 echo "=== M9-3: ALL 9 OMEV02 Proof Slabs Filtered, Replicated Over Live Bazinga TCP, Retrieved & Replayed ==="
 # First confirm M9 OMEV02 deterministic assembly, zero-axiom replay, broken + tampered controls:
@@ -220,7 +238,20 @@ printf '0\t120000\t100000000\n1\t250000\t200000000\n2\t500000\t300000000\n3\t100
 printf '5\t111111\t50000000\n6\t222222\t60000000\n7\t333333\t70000000\n8\t444444\t80000000\n9\t555555\t90000000\n10\t666666\t100000000\n' > "$tmp/comms_b.tsv"
 
 timeout -k 10 120 "$pb_bin" run-query-file "$tmp/par_pb.ocfs" "$tmp/stats_cust.key" 63 1200 400 "$tmp/comms_a.tsv"
+cp "$tmp/par_pb.ocfs" "$tmp/retry.ocfs"
+expect_rc 1 "stop after durable fork reservation" "$out_dir/fork_test" fork-ledger "$tmp/retry.ocfs" "$tmp/resumed.ocfs" "$tmp/stats_cust.key" 202 300
+test ! -e "$tmp/resumed.ocfs"
+expect_rc 1 "different fork blocked during recovery" "$pb_bin" fork-ledger "$tmp/retry.ocfs" "$tmp/another.ocfs" "$tmp/stats_cust.key" 203 300
+"$pb_bin" fork-ledger "$tmp/retry.ocfs" "$tmp/resumed.ocfs" "$tmp/stats_cust.key" 202 300
+test -s "$tmp/resumed.ocfs"
+cp "$tmp/par_pb.ocfs" "$tmp/before-fork"
+expect_rc 1 "missing child directory" "$pb_bin" fork-ledger "$tmp/par_pb.ocfs" "$tmp/missing/chi.ocfs" "$tmp/stats_cust.key" 202 300
+cmp "$tmp/par_pb.ocfs" "$tmp/before-fork"
+expect_rc 1 "child cannot overwrite parent" "$pb_bin" fork-ledger "$tmp/par_pb.ocfs" "$tmp/par_pb.ocfs" "$tmp/stats_cust.key" 202 300
+cmp "$tmp/par_pb.ocfs" "$tmp/before-fork"
 "$pb_bin" fork-ledger "$tmp/par_pb.ocfs" "$tmp/chi_pb.ocfs" "$tmp/stats_cust.key" 202 300
+cmp "$tmp/par_pb.ocfs" "$tmp/retry.ocfs"
+cmp "$tmp/chi_pb.ocfs" "$tmp/resumed.ocfs"
 # Parent and child now run independently: parent has 300 remaining (max=700), child has 300 remaining (max=700).
 # Combined total across both active branches = 400 + 300 + 300 = 1000 exact!
 timeout -k 10 120 "$pb_bin" run-query-file "$tmp/par_pb.ocfs" "$tmp/stats_cust.key" 2016 1800 300 "$tmp/comms_b.tsv"
@@ -246,7 +277,7 @@ echo "=== M9-6: Interrupted Mid-Write Crash Recovery Across All 4 Dual-Slot Pers
 "$fd_bin" found "$tmp/fd_p.ocfd" "$tmp/parent_gov.key" 31 250 >/dev/null
 "$fd_bin" fork "$tmp/fd_p.ocfd" "$tmp/fd_c.ocfd" "$tmp/child_gov.key" 77 >/dev/null
 "$fd_bin" migrate-begin "$tmp/fd_p.ocfd" "$tmp/fd_c.ocfd" "$tmp/alice_v2.key" 0 0 >/dev/null
-# Slot 0 has seq=2 (MIG_PENDING=1), slot 1 has seq=1 (MIG_NONE=0). Corrupt slot 1 -> must still commit!
+# Both slots contain MIG_PENDING. Losing the second copy must still permit commit.
 cp "$tmp/fd_c.ocfd" "$tmp/fd_c_trunc.ocfd"
 dd if="$tmp/fd_c.ocfd" of="$tmp/fd_c_trunc.ocfd" bs=1 count=3000 2>/dev/null
 "$fd_bin" migrate-commit "$tmp/fd_p.ocfd" "$tmp/fd_c_trunc.ocfd" "$tmp/alice_v2.key" >/dev/null
@@ -287,4 +318,4 @@ expect_rc 78 "M9-ID-3 duplicate dividend seat refused after persistent key rotat
 echo "=== M9-7: Final 9/9 Root & Slab Validator Check ==="
 "$mc_bin" status
 
-echo "M9 GATE PASS arch=$arch slabs_bazinga_replayed=9 audit_regressions=19 crash_controls=5 total_neg_controls=39"
+echo "M9 GATE PASS arch=$arch slabs_bazinga_replayed=9 audit_regressions=19 crash_controls=5 total_neg_controls=$negative_count"

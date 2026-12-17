@@ -31,6 +31,9 @@ global pb_path uchar 512
 global pb_path_l ulong 1
 global pb_ld_buf uchar 512
 global pb_ld_dual uchar 1024
+global pb_before uchar 860
+global pb_pending uchar 430
+global pb_fork_id uchar 16
 global pb_kb uchar 64
 global pb_tsv_buf uchar 16384
 global pb_comm_c0 ulong 64
@@ -506,27 +509,12 @@ fn pb_sign_and_save_ledger idx ulong is_init bool to int
   pb_ld_put64 14 nseq
   pb_ld_put64 22 get pb_eps_max 0
   pb_sign_slot_buf
-  if is_init
-    for i ulong PB_LD_SLOT
-      put pb_ld_dual i get pb_ld_buf i
-      put pb_ld_dual add PB_LD_SLOT i get pb_ld_buf i
-    end
-  else
-    dst = ulong 0
-    if eq and nseq 1 1
-      dst = PB_LD_SLOT
-    end
-    for i ulong PB_LD_SLOT
-      put pb_ld_dual add dst i get pb_ld_buf i
-    end
+  note Recovery from either copy must enforce the most recent debit.
+  for i ulong PB_LD_SLOT
+    put pb_ld_dual i get pb_ld_buf i
+    put pb_ld_dual add PB_LD_SLOT i get pb_ld_buf i
   end
-  fd = fopen pb_path 0 get pb_path_l 0 577 420
-  if lt fd 0
-    ret FS_ERR_IO
-  end
-  nw = write int fd pb_ld_dual 0 PB_LD_TOTAL
-  z = fclose int fd
-  if ne nw long PB_LD_TOTAL
+  if not store_save pb_path get pb_path_l 0 pb_ld_dual PB_LD_TOTAL
     ret FS_ERR_IO
   end
   ret FS_OK
@@ -570,6 +558,10 @@ fn pb_load_and_verify_ledger idx ulong to int
   end
   for i ulong PB_LD_SLOT
     put pb_ld_buf i get pb_ld_dual add pick i
+  end
+  note A fork interrupted after debiting the parent can only resume the same request.
+  if and ne pb_ld_get64 350 0 not pb_arg_eq 1 pb_cmd_fork
+    ret FS_ERR_IO
   end
   pb_reset_epoch
   put pb_ld_seq 0 pb_ld_get64 14
@@ -899,7 +891,67 @@ fn pb_run_query_file to int
 end
 
 note Fork persistent privacy ledger by atomically splitting remaining budget ceiling across parent & child!
-fn pb_run_fork_ledger to int
+note The signed parent reserves bytes 350..365 for a pending fork digest.
+note Only a single writer may modify a ledger family at a time.
+fn pb_fork_digest cid ulong quota ulong to bool
+  if not pb_copy_path 3
+    ret false
+  end
+  n = get pb_path_l 0
+  shEnsure add n 16
+  for i ulong 8
+    put sh_dat i uchar and shr cid mul i 8 255
+    put sh_dat add 8 i uchar and shr quota mul i 8 255
+  end
+  for i ulong n bound 512
+    put sh_dat add 16 i get pb_path i
+  end
+  sh_all add n 16
+  for i ulong 16
+    put pb_fork_id i get sh_dig i
+  end
+  put pb_fork_id 0 or get pb_fork_id 0 1
+  ret true
+end
+
+fn pb_publish_child cid ulong limit ulong resume bool to int
+  prior = new uchar 861 0
+  if not pb_copy_path 3
+    ret 1
+  end
+  pb_ld_put64 6 cid
+  pb_ld_put64 14 1
+  pb_ld_put64 22 limit
+  pb_ld_put64 350 0
+  pb_ld_put64 358 0
+  pb_sign_slot_buf
+  for i ulong PB_LD_SLOT
+    put pb_ld_dual i get pb_ld_buf i
+    put pb_ld_dual add PB_LD_SLOT i get pb_ld_buf i
+  end
+  if resume
+    fd = fopen pb_path 0 get pb_path_l 0 0 0
+    if ge fd 0
+      nr = read int fd prior 0 861
+      z = fclose int fd
+      if ne nr long PB_LD_TOTAL
+        ret 1
+      end
+      for i ulong PB_LD_TOTAL
+        if ne get prior i get pb_ld_dual i
+          ret 1
+        end
+      end
+      ret 0
+    end
+  end
+  if not store_prepare pb_path get pb_path_l 0 pb_ld_dual PB_LD_TOTAL
+    ret 1
+  end
+  ret store_publish pb_path get pb_path_l 0 1
+end
+
+fn pb_fork_attempt stop_before_child bool to int
   if ne argcnt 7
     ret pb_fail FS_ERR_IO
   end
@@ -920,19 +972,73 @@ fn pb_run_fork_ledger to int
   child_quota = get pb_parsed 0
   pmax = get pb_eps_max 0
   psp = get pb_eps_spent 0
-  prem = sub pmax psp
-  if or lt child_quota PB_EPS_MIN_COST gt child_quota prem
-    ret pb_fail FS_ERR_BUDGET_EXHAUSTED
+  resume = ne pb_ld_get64 350 0
+  if not resume
+    if or lt child_quota PB_EPS_MIN_COST gt child_quota sub pmax psp
+      ret pb_fail FS_ERR_BUDGET_EXHAUSTED
+    end
   end
-  note Atomically reduce parent max ceiling so parent_rem + child_rem == old_parent_rem <= 1000
-  put pb_eps_max 0 sub pmax child_quota
-  if ne pb_sign_and_save_ledger 2 false FS_OK
+  if eq new_cid pb_ld_get64 6
     ret pb_fail FS_ERR_IO
   end
-  note Initialize child ledger inheriting spent + full overlap history with partitioned max = psp + child_quota
-  pb_ld_put64 6 new_cid
-  put pb_eps_max 0 add psp child_quota
-  if ne pb_sign_and_save_ledger 3 true FS_OK
+  if not pb_fork_digest new_cid child_quota
+    ret pb_fail FS_ERR_IO
+  end
+  if resume
+    for i ulong 16
+      if ne get pb_ld_buf add 350 i get pb_fork_id i
+        ret pb_fail FS_ERR_IO
+      end
+    end
+  else
+    note Check that the child is absent and writable before reserving budget.
+    fd = fopen pb_path 0 get pb_path_l 0 0 0
+    if ge fd 0
+      z = fclose int fd
+      ret pb_fail FS_ERR_IO
+    end
+    if ne fd -2
+      ret pb_fail FS_ERR_IO
+    end
+    probe = store_open pb_path get pb_path_l 0
+    if lt probe 0
+      ret pb_fail FS_ERR_IO
+    end
+    zp = fclose int probe
+    store_abort
+    for i ulong PB_LD_TOTAL
+      put pb_before i get pb_ld_dual i
+    end
+    for i ulong 16
+      put pb_ld_buf add 350 i get pb_fork_id i
+    end
+    put pb_eps_max 0 sub pmax child_quota
+    if ne pb_sign_and_save_ledger 2 false FS_OK
+      ret pb_fail FS_ERR_IO
+    end
+  end
+  for i ulong PB_LD_SLOT
+    put pb_pending i get pb_ld_buf i
+  end
+  if stop_before_child
+    ret FS_ERR_IO
+  end
+  child_rc = pb_publish_child new_cid add psp child_quota resume
+  if ne child_rc 0
+    note On definite pre-rename failure the original parent can safely be restored.
+    if and eq child_rc 1 not resume
+      if pb_copy_path 2
+        rolled_back = store_save pb_path get pb_path_l 0 pb_before PB_LD_TOTAL
+      end
+    end
+    ret pb_fail FS_ERR_IO
+  end
+  for i ulong PB_LD_SLOT
+    put pb_ld_buf i get pb_pending i
+  end
+  pb_ld_put64 350 0
+  pb_ld_put64 358 0
+  if ne pb_sign_and_save_ledger 2 false FS_OK
     ret pb_fail FS_ERR_IO
   end
   pb_wrt pb_msg_ldok
@@ -1020,7 +1126,7 @@ fn main to int
     ret pb_run_query_file
   end
   if pb_arg_eq 1 pb_cmd_fork
-    ret pb_run_fork_ledger
+    ret pb_fork_attempt false
   end
   pb_werr pb_msg_use
   ret FS_ERR_IO

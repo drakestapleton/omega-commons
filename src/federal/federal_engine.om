@@ -677,41 +677,23 @@ fn fd_st_save_ex idx ulong slot ulong is_init bool to int
       put fd_st_b add 2222 i get sh_dig i
     end
   end
-  if is_init
-    for i ulong FD_SLOT_SZ
-      if eq slot 0
-        put fd_dual_a i get fd_st_a i
-        put fd_dual_a add FD_SLOT_SZ i get fd_st_a i
-      else
-        put fd_dual_b i get fd_st_b i
-        put fd_dual_b add FD_SLOT_SZ i get fd_st_b i
-      end
-    end
-  else
-    dst = ulong 0
-    if eq and nseq 1 1
-      dst = FD_SLOT_SZ
-    end
-    for i ulong FD_SLOT_SZ
-      if eq slot 0
-        put fd_dual_a add dst i get fd_st_a i
-      else
-        put fd_dual_b add dst i get fd_st_b i
-      end
+  note The old file stays intact until rename. Mirror the committed generation in both slots.
+  for i ulong FD_SLOT_SZ
+    if eq slot 0
+      put fd_dual_a i get fd_st_a i
+      put fd_dual_a add FD_SLOT_SZ i get fd_st_a i
+    else
+      put fd_dual_b i get fd_st_b i
+      put fd_dual_b add FD_SLOT_SZ i get fd_st_b i
     end
   end
-  fd = fopen fd_path 0 get fd_path_l 0 577 420
-  if lt fd 0
-    ret FD_ERR_IO
-  end
-  nw = long 0
+  saved = false
   if eq slot 0
-    nw = write int fd fd_dual_a 0 FD_STORE_TOTAL
+    saved = store_save fd_path get fd_path_l 0 fd_dual_a FD_STORE_TOTAL
   else
-    nw = write int fd fd_dual_b 0 FD_STORE_TOTAL
+    saved = store_save fd_path get fd_path_l 0 fd_dual_b FD_STORE_TOTAL
   end
-  z = fclose int fd
-  if ne nw long FD_STORE_TOTAL
+  if not saved
     ret FD_ERR_IO
   end
   ret FD_OK

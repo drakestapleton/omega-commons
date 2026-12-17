@@ -42,8 +42,10 @@ global oi_rot_buf uchar 256
 global oi_kb_a uchar 64
 global oi_kb_b uchar 64
 global oi_kb_c uchar 64
-global oi_cld_dual uchar 4224
-global oi_cld_buf uchar 2112
+global oi_cld_dual uchar *
+global oi_cld_buf uchar *
+global oi_width ulong 1
+text oi_m_wide "OCOL02"
 global oi_parsed ulong 1
 
 global oi_arg uchar 256
@@ -565,19 +567,44 @@ fn oi_cld_get64 off ulong to ulong
   ret v
 end
 
-fn oi_cld_slot_valid base ulong to bool
-  for i ulong 6
-    if ne get oi_cld_dual add base i get oi_m_cld i
+note Legacy OCOILD slots hold 64 IDs. OCOL02 derives its capacity from the
+note checked length of a mirrored pair. Both copies commit the same generation.
+fn oi_cld_size width ulong to bool
+  if gt width len oi_cld_buf
+    grow = enlarge oi_cld_buf width
+    if lt grow 0
       ret false
     end
   end
-  shEnsure 2088
-  for i ulong 2078
+  if gt mul width 2 len oi_cld_dual
+    grow2 = enlarge oi_cld_dual mul width 2
+    if lt grow2 0
+      ret false
+    end
+  end
+  put oi_width 0 width
+  ret true
+end
+
+fn oi_cld_slot_valid base ulong to bool
+  width = get oi_width 0
+  payload = sub width 32
+  for i ulong 6
+    tag = get oi_m_cld i
+    if gt width OI_CLD_SLOT
+      tag = get oi_m_wide i
+    end
+    if ne get oi_cld_dual add base i tag
+      ret false
+    end
+  end
+  shEnsure payload
+  for i ulong payload bound 9223372036854775807
     put sh_dat i get oi_cld_dual add base i
   end
-  sh_all 2078
+  sh_all payload
   for i ulong 32
-    if ne get oi_cld_dual add base add 2078 i get sh_dig i
+    if ne get oi_cld_dual add base add payload i get sh_dig i
       ret false
     end
   end
@@ -597,8 +624,14 @@ fn oi_cld_load_recover idx ulong to int
   if not oi_copy_path idx
     ret OI_ERR_IO
   end
+  if not oi_cld_size OI_CLD_SLOT
+    ret OI_ERR_IO
+  end
   fdl = fopen oi_path 0 get oi_path_l 0 0 0
   if lt fdl 0
+    if ne fdl -2
+      ret OI_ERR_IO
+    end
     for i ulong OI_CLD_TOTAL
       put oi_cld_dual i 0
     end
@@ -610,67 +643,85 @@ fn oi_cld_load_recover idx ulong to int
     end
     ret OI_OK
   end
-  for i ulong OI_CLD_TOTAL
-    put oi_cld_dual i 0
-  end
-  nr = read int fdl oi_cld_dual 0 OI_CLD_TOTAL
-  zl = fclose int fdl
-  if lt nr long OI_CLD_SLOT
+  size = fseek int fdl 0 2
+  if or lt size long OI_CLD_SLOT ne fseek int fdl 0 0 0
+    close_bad = fclose int fdl
     ret OI_ERR_BAD_MAGIC
+  end
+  width = OI_CLD_SLOT
+  if gt size long OI_CLD_TOTAL
+    width = div ulong size 2
+    if or ne mul width 2 ulong size ne rem sub width 62 32 0
+      close_malformed = fclose int fdl
+      ret OI_ERR_BAD_MAGIC
+    end
+    if not oi_cld_size width
+      close_large = fclose int fdl
+      ret OI_ERR_IO
+    end
+  end
+  nr = read int fdl oi_cld_dual 0 ulong size
+  zl = fclose int fdl
+  if ne nr size
+    ret OI_ERR_IO
   end
   v0 = oi_cld_slot_valid 0
   v1 = false
   if ge nr long OI_CLD_TOTAL
-    v1 = oi_cld_slot_valid OI_CLD_SLOT
+    v1 = oi_cld_slot_valid width
   end
   if and not v0 not v1
     ret OI_ERR_BAD_MAGIC
   end
   use_base = ulong 0
   if and v0 v1
-    if gt oi_cld_slot_seq OI_CLD_SLOT oi_cld_slot_seq 0
-      use_base = OI_CLD_SLOT
+    if gt oi_cld_slot_seq width oi_cld_slot_seq 0
+      use_base = width
     end
   else
     if v1
-      use_base = OI_CLD_SLOT
+      use_base = width
     end
   end
-  for i ulong OI_CLD_SLOT
+  for i ulong width bound 9223372036854775807
     put oi_cld_buf i get oi_cld_dual add use_base i
+  end
+  if gt oi_cld_get64 22 div sub width 62 32
+    ret OI_ERR_BAD_MAGIC
   end
   ret OI_OK
 end
 
-note Persist credit ledger to alternate slot (seq+1) so previous slot remains intact on mid-write crash
+note Both copies are durable before replacing the previous file.
 fn oi_cld_save_dual idx ulong to int
   if not oi_copy_path idx
     ret OI_ERR_IO
   end
   nseq = add oi_cld_get64 6 1
   oi_cld_put64 6 nseq
-  shEnsure 2088
-  for i ulong 2078
+  width = get oi_width 0
+  payload = sub width 32
+  shEnsure payload
+  for i ulong payload bound 9223372036854775807
     put sh_dat i get oi_cld_buf i
   end
-  sh_all 2078
+  sh_all payload
   for i ulong 32
-    put oi_cld_buf add 2078 i get sh_dig i
+    put oi_cld_buf add payload i get sh_dig i
   end
-  base = ulong 0
-  if eq and nseq 1 0
-    base = OI_CLD_SLOT
+  for i ulong width bound 9223372036854775807
+    put oi_cld_dual i get oi_cld_buf i
+    put oi_cld_dual add width i get oi_cld_buf i
   end
-  for i ulong OI_CLD_SLOT
-    put oi_cld_dual add base i get oi_cld_buf i
-  end
-  fdw = fopen oi_path 0 get oi_path_l 0 577 420
+  fdw = store_open oi_path get oi_path_l 0
   if lt fdw 0
     ret OI_ERR_IO
   end
-  nw = write int fdw oi_cld_dual 0 OI_CLD_TOTAL
-  zw = fclose int fdw
-  if ne nw long OI_CLD_TOTAL
+  nw = write int fdw oi_cld_dual 0 mul width 2
+  if not store_finish fdw nw mul width 2
+    ret OI_ERR_IO
+  end
+  if ne store_publish oi_path get oi_path_l 0 0 0
     ret OI_ERR_IO
   end
   ret OI_OK
@@ -1340,7 +1391,7 @@ fn oi_run_credit_job to int
   end
 
   cnt = oi_cld_get64 22
-  for k ulong cnt bound 64
+  for k ulong cnt bound 9223372036854775807
     off = add 30 mul k 32
     same = true
     for i ulong 32
@@ -1352,8 +1403,16 @@ fn oi_run_credit_job to int
       ret oi_fail OI_ERR_DUP_CREDIT
     end
   end
-  if ge cnt 64
-    ret oi_fail OI_ERR_DUP_CREDIT
+  if gt ocu_amt sub 18446744073709551615 oi_cld_get64 14
+    ret oi_fail OI_ERR_IO
+  end
+  if eq cnt div sub get oi_width 0 62 32
+    if not oi_cld_size add get oi_width 0 32
+      ret oi_fail OI_ERR_IO
+    end
+    for i ulong 6
+      put oi_cld_buf i get oi_m_wide i
+    end
   end
   off2 = add 30 mul cnt 32
   for i ulong 32

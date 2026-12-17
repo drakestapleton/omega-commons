@@ -43,3 +43,9 @@ Before crediting any synthetic `OCU_SYNTH` accounting units toward `OCEC01` sett
 - Earlier M6/M8 claims of `OM3C01` Tile interoperability using a synthetic `xid_delta == 0` field at offset 16 were incompatible with canonical `omega-mv/gpu/tile/budget.om` and `open-intelligence/src/gpu/tile.om` and were formally withdrawn and replaced in M9 with canonical `tests/fixtures/tile_cert_apple.om3c01` and `tests/fixtures/tile_cert_grace.om3c01`.
 - Verifying an `OM3C01` tile certificate confirms canonical format and FNV-1a checksum integrity; it does NOT remotely attest physical GPU silicon execution (hardware qualification remains bound to dedicated silicon receipts).
 - All `OCU_SYNTH` compute credits emitted by `oi_bridge.om` are synthetic, nonredeemable accounting units pending external economic and legal review.
+
+## Local credit storage
+
+Each single-writer save writes and syncs a private sibling, replaces the destination atomically and syncs the containing directory. The previous file remains readable until replacement. Both checksummed slots hold the new generation so a single damaged copy cannot rewind credit history.
+
+Readers accept the original 2,110-byte OCOILD slots, including a complete first slot with a short second copy. After 64 IDs the internal OCOL02 format uses two equal slots. Each slot contains six tag bytes, the 64-bit little-endian generation, total and count, the 32-byte IDs and a trailing SHA-256 covering the preceding bytes. A malformed length or count is refused. Use the new reader after growth. Keep the previous ledger backup when upgrading. This is local storage for synthetic credits.

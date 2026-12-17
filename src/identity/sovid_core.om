@@ -732,26 +732,14 @@ fn sv_save_store idx ulong is_init bool to int
   if not sv_copy_path idx
     ret ID_ERR_IO
   end
-  if is_init
-    put sv_seq 0 1
-    sv_encode_slot 0 1
-    sv_encode_slot SV_SLOT_SZ 1
-  else
+  nseq = ulong 1
+  if not is_init
     nseq = add get sv_seq 0 1
-    put sv_seq 0 nseq
-    if eq and nseq 1 0
-      sv_encode_slot 0 nseq
-    else
-      sv_encode_slot SV_SLOT_SZ nseq
-    end
   end
-  fd = fopen sv_path 0 get sv_path_l 0 577 420
-  if lt fd 0
-    ret ID_ERR_IO
-  end
-  nw = write int fd sv_stbuf 0 SV_STORE_TOTAL
-  z = fclose int fd
-  if ne nw long SV_STORE_TOTAL
+  put sv_seq 0 nseq
+  sv_encode_slot 0 nseq
+  sv_encode_slot SV_SLOT_SZ nseq
+  if not store_save sv_path get sv_path_l 0 sv_stbuf SV_STORE_TOTAL
     ret ID_ERR_IO
   end
   ret ID_OK

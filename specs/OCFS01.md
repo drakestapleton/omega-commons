@@ -64,3 +64,9 @@ To eliminate 16-bit `mod 65537` plaintext wraparound:
   7. Plaintext counter overflow `x >= 2^30` and `K=63 > 62` (`rc=78`)
   8. Missing 3rd custodian (`2`-of-`3`), duplicate custodian, or forged custodian signature (`rc=73`)
   9. Tampered partial decryption polynomial (`rc=73`)
+
+## Fork recovery
+
+Use one writer per ledger family. The parent reserves bytes 350 through 365 of the signed slot for a pending fork. Zero means idle. The reservation identifies the child community, quota and output path by the first 16 bytes of SHA-256 with the first bit set. The digest input is the little-endian pair of 64-bit community and quota values followed by the path bytes.
+
+Use a fresh child path. A failed child preflight leaves the parent unchanged. The writer reserves the quota in both parent copies, publishes the child without replacement and clears the reservation. A definite child publication failure restores the earlier image. If interrupted, retry the same command from the same working directory before using either ledger. An identical child already on disk is accepted on retry. Other forks and spending on a pending parent are refused. Keep both paths stable during recovery. This protocol assumes a single local writer and a filesystem supporting atomic rename and directory sync.
