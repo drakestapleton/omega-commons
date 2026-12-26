@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note src/bridge/bazinga_bridge.om
 note OCOI01-BRIDGE-V1 Bazinga (OMZA01) Public Governance Replication Firewall
 note and Quorum-Signed Monotonic Settlement Epoch Finality Sequencer.

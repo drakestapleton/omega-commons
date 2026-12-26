@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note A writer publishes a complete image by renaming a synced sibling.
 note store_prepare never changes the destination. store_publish returns
 note 0 on durable success, 1 before rename, 2 on uncertain directory sync.

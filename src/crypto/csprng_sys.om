@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note src/crypto/csprng_sys.om
 note Pure Seeded OM-2 OS Kernel Entropy Reader (/dev/urandom).
 note Reads exact cryptographically random bytes directly from /dev/urandom with health checks
