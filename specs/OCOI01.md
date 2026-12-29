@@ -20,7 +20,7 @@
 | **Open Humanity** | `OHCS01`, `OHCN01` | Public consent schemas and civic participation records | Public schemas allowed |
 | **Omega Mandate** | `OMVT01`, `OMMB01`, `OMSS01` | Encrypted local vault (`OMVT01`), atomic budget coordinator hold (`OMMB01`), threshold secret shares (`OMSS01`) | All three (`OMVT01`, `OMMB01`, `OMSS01`) **HARD-BLOCKED** (`rc=78`) from public `OMZA01` replication (corrected in M9 from earlier misclassified allowlist entries) |
 | **Evidentia** | `OMEV02` | Independently replayable constitutional proofs (`--no-axioms`) | Public proof slabs allowed byte-for-byte with zero truncation |
-| **Interplane** | `OMRC01` | Public source provenance and SHA-256 verified release capsules | Public release receipts allowed |
+| **Forge** | `OMRC01` | Public source provenance and SHA-256 verified release capsules | Public release receipts allowed |
 | **Omega Commons** | `OCSPEC`, `OCSH01`, `OCFD01`, `OCEC01`, `OCFS01`, `OCID01` | Ownership, Digital Shadow consent, federalism, settlement, stats, and sovereign identity | `OCSH01` private shadows and raw `OCID01` secrets **HARD-BLOCKED** (`rc=78`) |
 
 ## 2. Constitutional Compute Admission (`src/bridge/oi_bridge.om`)

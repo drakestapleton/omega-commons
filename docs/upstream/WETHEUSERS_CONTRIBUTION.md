@@ -2,7 +2,7 @@
 
 ## Status & Relationship
 
-**Omega Commons** (Interplane git mirror: `git clone` `interplane.io/drakestapleton/omega-commons.git`, verified ref [HEAD](https://interplane.io/drakestapleton/omega-commons.git/HEAD), mirrored at [github.com/drakestapleton/omega-commons](https://github.com/drakestapleton/omega-commons)) is an **independent Pure Seeded Omega (`.om`) reference implementation** authored by M. Drake Stapleton and contributors, inspired in part by the essays, Declaration draft, and personal data firewall skill published by John Melonakos and contributors at [We the Users](https://wetheusers.ai/) ([wetheusers-ai/wetheusers](https://github.com/wetheusers-ai/wetheusers)).
+**Omega Commons** (`git clone` `https://github.com/drakestapleton/omega-commons.git`) is an **independent Pure Seeded Omega (`.om`) reference implementation** authored by M. Drake Stapleton and contributors, inspired in part by the essays, Declaration draft, and personal data firewall skill published by John Melonakos and contributors at [We the Users](https://wetheusers.ai/) ([wetheusers-ai/wetheusers](https://github.com/wetheusers-ai/wetheusers)).
 
 Omega Commons is **not** affiliated with, endorsed by, or formally adopted by We the Users unless its maintainers explicitly choose to adopt it.
 
